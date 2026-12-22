@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="theme-color" content="#0f1319">
 <meta name="description" content="LLM-Modelle, Tokenpreise und Coding-Einschätzungen vergleichen.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://unpkg.com 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://www.google.com https://*.gstatic.com; connect-src https://openrouter.ai https://open.er-api.com; frame-ancestors 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://unpkg.com 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://www.google.com https://*.gstatic.com; connect-src https://openrouter.ai https://open.er-api.com; base-uri 'self'; form-action 'none'">
 <title>TokenCompare</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="style.css">
@@ -14,43 +14,99 @@
 <div id="app">
 
 <!-- ===== HEADER: Logo, Status, Steuerelemente ===== -->
-<div class="header">
+<header class="header">
   <div class="header-start">
-    <span class="logo-icon">⚡</span>
+    <span class="logo-icon" aria-hidden="true">⚡</span>
     <b class="logo-text">TokenCompare</b>
     <span class="badge-llm">LLM Preise</span>
+    <span class="badge-version" :title="'Version ' + appVersion">v{{ appVersion }}</span>
   </div>
   <div class="header-end">
-    <span v-if="items.length" class="status-text">🟢 {{ updated }}</span>
-    <button @click="toggleMix" :title="'Gewichtung: ' + mixName" class="toggle-chip">
+    <span v-if="items.length" class="status-text" :class="{ 'status-busy': busy }">
+      <span class="status-dot" :class="{ 'status-dot-busy': busy }" aria-hidden="true"></span>
+      {{ busy ? 'Aktualisiere…' : updated }}
+    </span>
+    <button type="button" @click="toggleMix" :title="'Gewichtung umschalten: ' + mixName" class="toggle-chip">
       {{ mixLabel }}
     </button>
-    <button @click="toggleCur" :title="cur === 'EUR' ? 'Auf USD umschalten' : rate == null ? 'Wechselkurs wird geladen oder ist nicht verfügbar' : 'Auf EUR umschalten'" class="toggle-chip-curr">
+    <button type="button" @click="showCalc=!showCalc" :class="['toggle-chip-calc', showCalc?'toggle-chip-calc-on':'']" :aria-pressed="showCalc" title="Eigenen Kostenrechner ein- oder ausblenden">
+      Rechner
+    </button>
+    <button type="button" @click="toggleCur" :title="curTitle" class="toggle-chip-curr">
       {{ cur === 'EUR' ? (rate == null ? '€…' : '€') : '$' }}
     </button>
-    <button @click="load" :disabled="busy" class="btn" title="Preise von OpenRouter neu laden">{{ busy?'…':'⟳ Update' }}</button>
+    <button type="button" @click="refreshAll" :disabled="busy" class="btn" title="Preise und Wechselkurs neu laden">{{ busy?'…':'⟳ Update' }}</button>
   </div>
-</div>
+</header>
 
-<!-- ===== SUCHLEISTE + SORTIER-CHIPS ===== -->
-<div class="search-section">
+<!-- ===== SUCHLEISTE + FILTER + SORTIER-CHIPS ===== -->
+<section class="search-section" aria-label="Suche und Filter">
   <div class="srch">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-    <input v-model="q" placeholder="Suche Modell, Anbieter oder Beschreibung…">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+    <input ref="searchInput" v-model="q" type="search" placeholder="Suche Modell, Anbieter oder Beschreibung…" title="Tastenkürzel: / zum Fokussieren" aria-label="Modelle durchsuchen (Taste / zum Fokussieren)">
+    <button v-if="q" type="button" @click="q=''" class="srch-clear" title="Suche leeren" aria-label="Suche leeren">&times;</button>
   </div>
+
+  <!-- Filter-Zeile -->
   <div class="chips-row">
-    <button v-for="o in sorts" :key="o.k" @click="srt(o.k)" :class="['chip', sk===o.k?'chip-a':'']" :title="'Nach ' + o.l + ' sortieren'">
-      <span v-if="sk===o.k" class="sort-arrow">{{ up?'↑':'↓' }}</span>{{ o.l }}
-    </button>
-    <button @click="favf=!favf" :class="['chip', favf?'chip-f':'']" :title="favf ? 'Favoriten-Filter deaktivieren' : 'Nur Favoriten anzeigen'">★ {{ favs.length }}</button>
-    <button @click="pricedf=!pricedf" :class="['chip', pricedf?'chip-a':'']" :title="pricedf ? 'Auch Modelle ohne Preis anzeigen' : 'Nur Modelle mit Input-Preis anzeigen'">{{ pricedf ? 'Mit Preis ✓' : 'Nur mit Preis' }}</button>
+    <button type="button" @click="favf=!favf" :class="['chip', favf?'chip-f':'']" :aria-pressed="favf" :title="favCountTitle">★ {{ activeFavCount }}</button>
+    <button type="button" @click="pricedf=!pricedf" :class="['chip', pricedf?'chip-a':'']" :aria-pressed="pricedf" :title="pricedf ? 'Auch Modelle ohne Preis anzeigen' : 'Nur Modelle mit Input-Preis anzeigen'">{{ pricedf ? 'Mit Preis ✓' : 'Mit Preis' }}</button>
+    <button type="button" @click="freef=!freef" :class="['chip', freef?'chip-g':'']" :aria-pressed="freef" title="Nur kostenlose Modelle ($0 Input) anzeigen">{{ freef ? 'Kostenlos ✓' : 'Kostenlos' }}</button>
+    <button type="button" @click="benchf=!benchf" :class="['chip', benchf?'chip-a':'']" :aria-pressed="benchf" title="Nur Modelle mit Artificial Analysis Coding-Benchmark anzeigen">{{ benchf ? 'Coding-Index ✓' : 'Coding-Index' }}</button>
+    <button type="button" @click="cachef=!cachef" :class="['chip', cachef?'chip-c':'']" :aria-pressed="cachef" title="Nur Modelle mit Cache-Read-Preis anzeigen">{{ cachef ? 'Mit Cache ✓' : 'Mit Cache' }}</button>
+    <select v-model="provf" class="filter-select" aria-label="Nach Anbieter filtern" title="Nach Anbieter filtern">
+      <option value="">Alle Anbieter</option>
+      <option v-for="p in providers" :key="p" :value="p">{{ p }}</option>
+    </select>
+    <select v-model="modf" class="filter-select" aria-label="Nach Modalität filtern" title="Nach Modalität filtern">
+      <option value="">Alle Modalitäten</option>
+      <option value="Text">Text</option>
+      <option value="Multimodal">Multimodal</option>
+      <option value="Vision">Vision</option>
+      <option value="Audio">Audio</option>
+      <option value="Video">Video</option>
+    </select>
+    <button v-if="hasActiveFilters" type="button" @click="resetFilters" class="chip chip-reset" title="Alle Filter und Suche zurücksetzen">Reset</button>
   </div>
-</div>
+
+  <!-- Sortier-Chips -->
+  <div class="chips-row chips-sort">
+    <span class="chips-label">Sortierung:</span>
+    <button v-for="o in sorts" :key="o.k" type="button" @click="srt(o.k)" :class="['chip chip-sm', sk===o.k?'chip-a':'']" :aria-pressed="sk===o.k" :title="o.t || ('Nach ' + o.l + ' sortieren')">
+      <span v-if="sk===o.k" class="sort-arrow" aria-hidden="true">{{ up?'↑':'↓' }}</span>{{ o.l }}
+    </button>
+  </div>
+
+  <!-- Optionaler Kostenrechner -->
+  <div v-if="showCalc" class="calc-panel" aria-label="Eigener Kostenrechner">
+    <div class="calc-row">
+      <span class="calc-title">Token-Mix / Monat (in Millionen):</span>
+      <label class="calc-field">
+        <span>Input (M)</span>
+        <input v-model.number="calcIn" type="number" min="0" step="0.1" class="calc-input">
+      </label>
+      <label class="calc-field">
+        <span>Output (M)</span>
+        <input v-model.number="calcOut" type="number" min="0" step="0.1" class="calc-input">
+      </label>
+      <label class="calc-field">
+        <span>Cache Read (M)</span>
+        <input v-model.number="calcCache" type="number" min="0" step="0.1" class="calc-input">
+      </label>
+      <button type="button" @click="activateCustomMix" :class="['chip chip-sm', mix==='custom'?'chip-a':'']">
+        {{ mix === 'custom' ? 'Aktiv ✓' : 'Als Effektiv nutzen' }}
+      </button>
+      <span class="calc-note" v-if="calcTotal > 0">
+        {{ fmtNum(calcTotal) }} M Tokens gesamt ({{ Math.round(calcIn/calcTotal*100) }}/{{ Math.round(calcOut/calcTotal*100) }}/{{ Math.round(calcCache/calcTotal*100) }})
+      </span>
+    </div>
+  </div>
+</section>
 
 <!-- ===== FEHLERBANNER ===== -->
-<div v-if="err" class="error-banner">
+<div v-if="err" class="error-banner" role="alert">
   <span>⚠ {{ err }}</span>
-  <button @click="err=null" class="error-close" title="Meldung schließen">&times;</button>
+  <button type="button" @click="err=null" class="error-close" title="Meldung schließen" aria-label="Meldung schließen">&times;</button>
 </div>
 
 <!-- ===== LADE-SKELETON ===== -->
@@ -58,8 +114,8 @@
 
 <!-- ===== LEERER ZUSTAND (keine Treffer nach Filterung) ===== -->
 <div v-else-if="!busy && !rows.length" class="empty-state">
-  <p>Keine Treffer</p>
-  <button @click="q='';favf=false;pricedf=false" class="btn" style="margin-top:8px;" title="Suche und Filter zurücksetzen">Reset</button>
+  <p>Keine Treffer für die aktuellen Filter.</p>
+  <button type="button" @click="resetFilters" class="btn empty-reset-btn" title="Suche und Filter zurücksetzen">Filter zurücksetzen</button>
 </div>
 
 <!-- ===== MODELL-TABELLE ===== -->
@@ -69,55 +125,81 @@
       <!-- Tabellenkopf: Sortier-Header -->
       <thead>
         <tr>
-          <th class="th-sticky-center" @click="srt('name')">#</th>
-          <th class="th-sticky" @click="srt('name')">Modell <span v-if="sk==='name'" class="sort-arrow">{{ up?'↑':'↓' }}</span></th>
-          <th class="th-sticky hm" @click="srt('prov')">Anbieter <span v-if="sk==='prov'" class="sort-arrow">{{ up?'↑':'↓' }}</span></th>
-          <th class="th-sticky tc" @click="srt('code')" title="Benchmarkwerte und Schätzungen getrennt sortieren">Coding <span v-if="sk==='code'" class="sort-arrow">{{ up?'↑':'↓' }}</span></th>
-          <th class="th-sticky tr" @click="srt('input')">Input <span style="font-size:8px;opacity:.5;">/1M</span><span v-if="sk==='input'" class="sort-arrow"> {{ up?'↑':'↓' }}</span></th>
-          <th class="th-sticky tr" @click="srt('output')">Output <span style="font-size:8px;opacity:.5;">/1M</span><span v-if="sk==='output'" class="sort-arrow"> {{ up?'↑':'↓' }}</span></th>
-          <th class="th-sticky tr hm" @click="srt('cached')" title="Preis für Cache-Reads">Cache Read <span style="font-size:8px;opacity:.5;">/1M</span><span v-if="sk==='cached'" class="sort-arrow"> {{ up?'↑':'↓' }}</span></th>
-          <th class="th-sticky tr hm" @click="srt('eff')">Eff. <span style="font-size:8px;opacity:.5;">/1M</span><span v-if="sk==='eff'" class="sort-arrow"> {{ up?'↑':'↓' }}</span></th>
-          <th class="th-sticky tr hm" @click="srt('ctx')">Kontext <span v-if="sk==='ctx'" class="sort-arrow">{{ up?'↑':'↓' }}</span></th>
-          <th class="th-sticky-right"></th>
+          <th class="th-sticky-center" :aria-sort="ariaSort('fav')">
+            <button type="button" class="th-btn th-btn-center" @click="srt('fav')" title="Nach Favoriten sortieren">★</button>
+          </th>
+          <th class="th-sticky" :aria-sort="ariaSort('name')">
+            <button type="button" class="th-btn" @click="srt('name')">Modell <span v-if="sk==='name'" class="sort-arrow" aria-hidden="true">{{ up?'↑':'↓' }}</span></button>
+          </th>
+          <th class="th-sticky hm" :aria-sort="ariaSort('prov')">
+            <button type="button" class="th-btn" @click="srt('prov')">Anbieter <span v-if="sk==='prov'" class="sort-arrow" aria-hidden="true">{{ up?'↑':'↓' }}</span></button>
+          </th>
+          <th class="th-sticky tc" :aria-sort="ariaSort('code')">
+            <button type="button" class="th-btn th-btn-center" @click="srt('code')" title="Benchmarks stehen vor Metadaten-Hinweisen; unbekannte Werte bleiben am Ende">Coding <span v-if="sk==='code'" class="sort-arrow" aria-hidden="true">{{ up?'↑':'↓' }}</span></button>
+          </th>
+          <th class="th-sticky tr" :aria-sort="ariaSort('input')">
+            <button type="button" class="th-btn th-btn-right" @click="srt('input')">Input <span class="th-unit">/1M</span><span v-if="sk==='input'" class="sort-arrow" aria-hidden="true"> {{ up?'↑':'↓' }}</span></button>
+          </th>
+          <th class="th-sticky tr" :aria-sort="ariaSort('output')">
+            <button type="button" class="th-btn th-btn-right" @click="srt('output')">Output <span class="th-unit">/1M</span><span v-if="sk==='output'" class="sort-arrow" aria-hidden="true"> {{ up?'↑':'↓' }}</span></button>
+          </th>
+          <th class="th-sticky tr hm" :aria-sort="ariaSort('cached')">
+            <button type="button" class="th-btn th-btn-right" @click="srt('cached')" title="Preis für Cache-Reads">Cache Read <span class="th-unit">/1M</span><span v-if="sk==='cached'" class="sort-arrow" aria-hidden="true"> {{ up?'↑':'↓' }}</span></button>
+          </th>
+          <th class="th-sticky tr hm" :aria-sort="ariaSort('eff')">
+            <button type="button" class="th-btn th-btn-right" @click="srt('eff')" :title="'Effektiver Preis: ' + mixName">{{ mix === 'custom' ? 'Kosten' : 'Eff.' }} <span class="th-unit">{{ mix === 'custom' ? '/Mo' : '/1M' }}</span><span v-if="sk==='eff'" class="sort-arrow" aria-hidden="true"> {{ up?'↑':'↓' }}</span></button>
+          </th>
+          <th class="th-sticky tr hm" :aria-sort="ariaSort('ctx')">
+            <button type="button" class="th-btn th-btn-right" @click="srt('ctx')">Kontext <span v-if="sk==='ctx'" class="sort-arrow" aria-hidden="true">{{ up?'↑':'↓' }}</span></button>
+          </th>
+          <th class="th-sticky-right" aria-label="Vergleichen"></th>
         </tr>
       </thead>
       <!-- Tabellenkörper: Modellzeilen -->
       <tbody>
-        <tr v-for="m in rows" :key="m.id" @click="det(m)" class="row-click">
+        <tr v-for="m in rows" :key="m.id" @click="openDetail(m)" class="row-click">
           <!-- Stern-Spalte (Favorit umschalten) -->
           <td class="cell-center" @click.stop>
-            <span @click="fav(m)" class="star" :class="has(m)?'star-on':'star-off'" title="Favorit umschalten">{{ has(m)?'★':'☆' }}</span>
+            <button type="button" @click="fav(m)" class="star-btn" :class="has(m)?'star-on':'star-off'" :aria-pressed="has(m)" :aria-label="has(m) ? m.name + ' aus Favoriten entfernen' : m.name + ' zu Favoriten hinzufügen'" title="Favorit umschalten">{{ has(m)?'★':'☆' }}</button>
           </td>
           <!-- Modellname + Tags -->
           <td>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span>{{ icn(m) }}</span>
-              <div>
+            <div class="model-cell">
+              <span class="model-icon" aria-hidden="true">{{ icn(m) }}</span>
+              <div class="model-meta">
                 <b class="model-name">{{ m.name }}</b>
                 <div class="model-tags">
                   <span v-for="t in tags(m)" :key="t" class="badge" :class="t==='Text'?'badge-t':'badge-m'">{{ t }}</span>
-                  <span v-if="has(m)" class="badge badge-f">★</span>
                 </div>
               </div>
             </div>
           </td>
           <!-- Anbieter mit Favicon oder Farbdot -->
-          <td class="hm"><span class="provider-cell"><img v-if="provIcon(m)" :src="provIcon(m)" style="width:14px;height:14px;border-radius:2px;" @error="$event.target.style.display='none'"><span v-else class="dot" :style="'background:'+pc(prov(m))"></span>{{ prov(m) }}</span></td>
-          <!-- Coding-Rating als Sterne -->
+          <td class="hm">
+            <span class="provider-cell">
+              <img v-if="provIcon(m)" :src="provIcon(m)" alt="" class="provider-favicon" @error="$event.target.style.display='none'">
+              <span v-else class="dot" :style="{ background: pc(prov(m)) }"></span>
+              {{ prov(m) }}
+            </span>
+          </td>
+          <!-- Coding-Einschätzung (Benchmark oder Metadaten-Hinweis) -->
           <td class="tc">
             <span class="coding-rating" :class="'coding-'+coding(m).kind" :title="coding(m).title">{{ coding(m).label }}</span>
           </td>
           <!-- Preise: Input, Output, Cached, Effektiv, Kontext -->
           <td class="tr"><span class="price" :class="cls(pr(m,'prompt'))">{{ fm(pr(m,'prompt')) }}</span></td>
           <td class="tr"><span class="price" :class="cls(pr(m,'completion'))">{{ fm(pr(m,'completion')) }}</span></td>
-          <td class="tr hm"><span v-if="pr(m,'cached') != null" class="price" :class="cls(pr(m,'cached'))">{{ fm(pr(m,'cached')) }}</span><span v-else style="color:#334155;">—</span></td>
-          <td class="tr hm"><span class="price" :class="cls(eff(m))">{{ fm(eff(m)) }}</span></td>
+          <td class="tr hm"><span v-if="pr(m,'cached') != null" class="price" :class="cls(pr(m,'cached'))">{{ fm(pr(m,'cached')) }}</span><span v-else class="empty-dash">—</span></td>
+          <td class="tr hm"><span class="price" :class="mix === 'custom' ? cls(effPer1M(m)) : cls(eff(m))">{{ fm(eff(m)) }}</span></td>
           <td class="tr hm"><span class="price-value">{{ m.context_length?n(m.context_length):'—' }}</span></td>
           <!-- Compare-Button (+ / ✓) -->
           <td class="tr" @click.stop>
-            <button @click="cmp(m)"
-              class="compare-btn" :title="cs.has(m.id) ? 'Vom Vergleich entfernen' : 'Zum Vergleich hinzufügen'"
-              :style="cs.has(m.id)?{background:'rgba(99,102,241,.1)',color:'#818cf8',border:'1px solid rgba(99,102,241,.3)'}:{background:'transparent',color:'#64748b',border:'1px solid #1e293b'}">
+            <button type="button" @click="cmp(m)"
+              :disabled="!cs.has(m.id) && cl.length >= 5"
+              class="compare-btn"
+              :class="{ 'compare-btn-on': cs.has(m.id) }"
+              :aria-pressed="cs.has(m.id)"
+              :title="compareBtnTitle(m)">
               {{ cs.has(m.id)?'✓':'+' }}
             </button>
           </td>
@@ -125,10 +207,19 @@
       </tbody>
     </table>
   </div>
-  <!-- Tabellenfuß: Zählung + Compare-Link -->
+  <!-- Tabellenfuß: Zählung + Compare-Status/Link -->
   <div class="footer-bar">
-    <span>{{ show.length }} Modelle · {{ items.length }} gesamt · {{ favs.length }} ★</span>
-    <a v-if="cl.length>=2" @click="sc=true" class="compare-link" :title="cl.length + ' Modelle vergleichen'">{{ cl.length }} vergleichen →</a>
+    <span>{{ show.length }} Modelle · {{ items.length }} gesamt · {{ activeFavCount }} ★</span>
+    <div class="footer-compare">
+      <template v-if="cl.length === 1">
+        <span class="compare-hint">1/5 ausgewählt – noch 1 Modell wählen</span>
+        <button type="button" @click="clearCompare" class="footer-reset-btn" title="Auswahl zurücksetzen">Reset</button>
+      </template>
+      <template v-else-if="cl.length >= 2">
+        <button type="button" @click="clearCompare" class="footer-reset-btn" title="Auswahl zurücksetzen">Reset</button>
+        <button type="button" @click="sc=true" class="compare-link" :title="cl.length + ' Modelle vergleichen'">{{ cl.length }}/5 vergleichen →</button>
+      </template>
+    </div>
   </div>
 </div>
 
@@ -136,14 +227,14 @@
 <Teleport to="body">
   <div v-if="det" class="fixed inset-0 z-50 modal-center" @click.self="det=null">
     <div class="modal-overlay fixed inset-0"></div>
-    <div class="modal-box relative modal-detail" role="dialog" aria-modal="true" aria-label="Modelldetails" style="width:100%;max-height:80vh;overflow-y:auto;">
+    <div class="modal-box relative modal-detail" role="dialog" aria-modal="true" :aria-label="'Modelldetails: ' + det.name">
       <!-- Detail-Header -->
       <div class="modal-header">
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span>{{ icn(det) }}</span>
-          <b style="font-size:13px;">{{ det.name }}</b>
+        <div class="modal-title-wrap">
+          <span aria-hidden="true">{{ icn(det) }}</span>
+          <b class="modal-title">{{ det.name }}</b>
         </div>
-        <button @click="det=null" class="modal-close-btn" title="Schließen">&times;</button>
+        <button type="button" @click="det=null" class="modal-close-btn" title="Schließen (Esc)" aria-label="Detailansicht schließen">&times;</button>
       </div>
       <div class="p-14">
         <!-- Basis-Informationen: Anbieter, Modus, Kontext, Output -->
@@ -153,39 +244,39 @@
           <div class="detail-item"><div class="detail-label">Kontext</div><div class="detail-value">{{ det.context_length?n(det.context_length)+' T':'—' }}</div></div>
           <div class="detail-item"><div class="detail-label">Max Output</div><div class="detail-value">{{ det.top_provider?.max_completion_tokens?n(det.top_provider.max_completion_tokens)+' T':'—' }}</div></div>
         </div>
-        <!-- Coding-Rating -->
-        <div class="detail-item" style="margin-top:4px;">
+        <!-- Coding-Einschätzung -->
+        <div class="detail-item detail-item-spaced">
           <div class="detail-label">Coding-Einschätzung</div>
           <div class="coding-rating detail-rating" :class="'coding-'+coding(det).kind" :title="coding(det).title">{{ coding(det).label }}</div>
           <div class="rating-note">{{ coding(det).kind === 'benchmark' ? 'OpenRouter-Metadaten · Artificial Analysis Coding Index' : coding(det).kind === 'estimate' ? 'Metadaten-Hinweis, keine benchmark-basierte Leistungsbewertung.' : 'Keine belastbaren Coding-Daten verfügbar.' }}</div>
         </div>
         <!-- Preis-Detailübersicht -->
         <div class="detail-item-wide">
-          <div class="detail-label" style="margin-bottom:6px;">Preise / 1M Tokens</div>
+          <div class="detail-label detail-label-mb">Preise / 1M Tokens</div>
           <div class="price-grid">
-            <div><div class="price-label">Input</div><div class="price-number" :style="pr(det,'prompt') != null?{color:'#34d399'}:{color:'#334155'}">{{ fm(pr(det,'prompt')) }}</div></div>
-            <div><div class="price-label">Output</div><div class="price-number" :style="pr(det,'completion') != null?{color:'#fbbf24'}:{color:'#334155'}">{{ fm(pr(det,'completion')) }}</div></div>
-            <div><div class="price-label">Cache Read</div><div class="price-number" :style="pr(det,'cached') != null?{color:'#22d3ee'}:{color:'#334155'}">{{ fm(pr(det,'cached')) }}</div></div>
-            <div><div class="price-label">Cache Write</div><div class="price-number" :style="pr(det,'cacheWrite') != null?{color:'#22d3ee'}:{color:'#334155'}">{{ fm(pr(det,'cacheWrite')) }}</div></div>
+            <div><div class="price-label">Input</div><div class="price-number" :class="pr(det,'prompt') != null ? 'price-in' : 'empty-dash'">{{ fm(pr(det,'prompt')) }}</div></div>
+            <div><div class="price-label">Output</div><div class="price-number" :class="pr(det,'completion') != null ? 'price-out' : 'empty-dash'">{{ fm(pr(det,'completion')) }}</div></div>
+            <div><div class="price-label">Cache Read</div><div class="price-number" :class="pr(det,'cached') != null ? 'price-cache' : 'empty-dash'">{{ fm(pr(det,'cached')) }}</div></div>
+            <div><div class="price-label">Cache Write</div><div class="price-number" :class="pr(det,'cacheWrite') != null ? 'price-cache' : 'empty-dash'">{{ fm(pr(det,'cacheWrite')) }}</div></div>
           </div>
-          <div style="margin-top:6px;padding-top:6px;border-top:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;">
-            <span class="detail-label">Effektiv ({{ mixLabel }})</span>
-            <span class="price" :class="cls(eff(det))" style="font-size:13px;">{{ fm(eff(det)) }}</span>
+          <div class="detail-eff-row">
+            <span class="detail-label">{{ mix === 'custom' ? 'Kosten / Monat' : 'Effektiv' }} ({{ mixLabel }})</span>
+            <span class="price detail-eff-price" :class="mix === 'custom' ? cls(effPer1M(det)) : cls(eff(det))">{{ fm(eff(det)) }}</span>
           </div>
         </div>
         <!-- Beschreibung des Modells -->
         <div v-if="det.description" class="detail-item-wide">
-          <div class="detail-label" style="margin-bottom:4px;">Beschreibung</div>
+          <div class="detail-label detail-label-mb-sm">Beschreibung</div>
           <p class="desc-text">{{ det.description }}</p>
         </div>
         <details class="detail-item-wide raw-details">
           <summary>Alle geladenen API-Daten</summary>
           <pre class="raw-json">{{ raw(det) }}</pre>
         </details>
-        <!-- Aktionen im Detail-Modal -->
+        <!-- Aktionen im Detail-Modal (Modal bleibt offen für Mehrfachaktionen) -->
         <div class="modal-actions">
-          <button @click="fav(det);det=null" class="action-btn" :title="has(det) ? 'Von Favoriten entfernen' : 'Zu Favoriten hinzufügen'" :style="has(det)?{background:'#2e2a10',color:'#facc15',borderColor:'#4a4418'}:{background:'#1e293b',color:'#94a3b8',borderColor:'#1e293b'}">{{ has(det)?'★ Entfernen':'☆ Favorit' }}</button>
-          <button @click="cmp(det);det=null" class="action-btn" :title="cs.has(det.id) ? 'Vom Vergleich entfernen' : 'Zum Vergleich hinzufügen'" :style="cs.has(det.id)?{background:'rgba(99,102,241,.1)',color:'#818cf8',borderColor:'rgba(99,102,241,.3)'}:{background:'#1e293b',color:'#94a3b8',borderColor:'#1e293b'}">{{ cs.has(det.id)?'✓ Vergleich':'+ Vergleichen' }}</button>
+          <button type="button" @click="fav(det)" class="action-btn" :class="has(det)?'action-fav-on':'action-neutral'" :aria-pressed="has(det)" :title="has(det) ? 'Von Favoriten entfernen' : 'Zu Favoriten hinzufügen'">{{ has(det)?'★ Favorit':'☆ Favorit' }}</button>
+          <button type="button" @click="cmp(det)" :disabled="!cs.has(det.id) && cl.length >= 5" class="action-btn" :class="cs.has(det.id)?'action-cmp-on':'action-neutral'" :aria-pressed="cs.has(det.id)" :title="compareBtnTitle(det)">{{ cs.has(det.id)?'✓ Im Vergleich':'+ Vergleichen' }}</button>
         </div>
       </div>
     </div>
@@ -196,38 +287,43 @@
 <Teleport to="body">
   <div v-if="sc&&cl.length>=2" class="fixed inset-0 z-50 modal-center" @click.self="sc=false">
     <div class="modal-overlay fixed inset-0"></div>
-    <div class="modal-box relative modal-compare" role="dialog" aria-modal="true" aria-label="Modellvergleich" style="width:100%;max-height:80vh;overflow-y:auto;">
+    <div class="modal-box relative modal-compare" role="dialog" aria-modal="true" aria-label="Modellvergleich">
       <!-- Compare-Header -->
       <div class="modal-header-slim">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <b style="font-size:13px;">📊 Vergleich</b>
-          <span class="compare-badge">{{ cl.length }}</span>
+        <div class="modal-title-wrap">
+          <b class="modal-title">📊 Vergleich</b>
+          <span class="compare-badge">{{ cl.length }}/5</span>
         </div>
-        <div style="display:flex;gap:6px;">
-          <button @click="cl=[];sc=false" class="btn" style="font-size:9px;" title="Alle Modelle aus Vergleich entfernen">Reset</button>
-          <button @click="sc=false" style="font-size:9px;padding:3px 10px;border-radius:6px;background:rgba(99,102,241,.1);color:#818cf8;border:1px solid rgba(99,102,241,.25);cursor:pointer;" title="Vergleich schließen">Schließen</button>
+        <div class="compare-header-actions">
+          <button type="button" @click="copyCompareLink" class="btn" title="Vergleichs-Link in Zwischenablage kopieren">{{ copied ? 'Kopiert ✓' : 'Link teilen' }}</button>
+          <button type="button" @click="clearCompare" class="btn" title="Alle Modelle aus Vergleich entfernen">Reset</button>
+          <button type="button" @click="sc=false" class="btn-close-primary" title="Vergleich schließen (Esc)">Schließen</button>
         </div>
       </div>
       <!-- Vergleichstabelle: Zeilen = Eigenschaften, Spalten = Modelle -->
       <div class="compare-table-wrap">
         <table class="compare-table">
           <thead><tr>
-            <th class="compare-th">Eigenschaft</th>
+            <th class="compare-th compare-sticky-col">Eigenschaft</th>
             <th v-for="m in cl" :key="m.id" class="compare-th-model">
-              <div style="display:flex;align-items:center;gap:4px;">{{ icn(m) }}<b>{{ m.name }}</b><button @click="rc(m)" :title="m.name + ' entfernen'" style="margin-left:auto;width:14px;height:14px;border-radius:3px;background:#1e293b;color:#475569;border:none;cursor:pointer;font-size:8px;display:flex;align-items:center;justify-content:center;">&times;</button></div>
+              <div class="compare-model-head">
+                <span aria-hidden="true">{{ icn(m) }}</span>
+                <b>{{ m.name }}</b>
+                <button type="button" @click="rc(m)" class="compare-remove-btn" :title="m.name + ' entfernen'" :aria-label="m.name + ' entfernen'">&times;</button>
+              </div>
             </th>
           </tr></thead>
           <tbody>
             <tr v-for="row in cr" :key="row.k">
-              <td class="compare-label-cell">{{ row.i }} {{ row.l }}</td>
-              <td v-for="(c,ci) in row.c" :key="ci" class="compare-value-cell" :style="best(row.k,ci)?{background:'#0a1a12'}:{}">
-                <div :style="best(row.k,ci)?{color:'#34d399',fontWeight:'700'}:{color:'#cbd5e1'}">{{ c }}</div>
-                <div v-if="best(row.k,ci)&&c!=='—'" class="compare-best-label">Günstigster</div>
+              <td class="compare-label-cell compare-sticky-col">{{ row.i }} {{ row.l }}</td>
+              <td v-for="(c,ci) in row.c" :key="ci" class="compare-value-cell" :class="{ 'compare-best-cell': best(row.k,ci) }">
+                <div :class="best(row.k,ci)?'compare-best-val':'compare-val'">{{ c }}</div>
+                <div v-if="best(row.k,ci)&&c!=='—'" class="compare-best-label">{{ bestLabel(row.k) }}</div>
               </td>
             </tr>
             <!-- Beschreibungszeile (nur wenn mindestens ein Modell eine Beschreibung hat) -->
             <tr v-if="cl.some(m=>m.description)">
-              <td class="compare-desc-label">📄 Beschreibung</td>
+              <td class="compare-desc-label compare-sticky-col">📄 Beschreibung</td>
               <td v-for="m in cl" :key="m.id" class="compare-desc-value">{{ m.description||'—' }}</td>
             </tr>
           </tbody>
@@ -239,16 +335,17 @@
 
 </div>
 
-<!-- ===== FOOTER: Quellenangaben ===== -->
-<div style="margin-top:10px;padding:8px 10px;font-size:8px;color:#334155;text-align:center;line-height:1.6;border-top:1px solid #1e293b;">
-  <a href="https://vuejs.org" target="_blank" rel="noopener noreferrer" style="color:#475569;text-decoration:none;">Vue 3</a> (MIT) ·
-  <a href="https://feathericons.com" target="_blank" rel="noopener noreferrer" style="color:#475569;text-decoration:none;">Feather Icons</a> (MIT) ·
-  Daten: <a href="https://openrouter.ai" target="_blank" rel="noopener noreferrer" style="color:#475569;text-decoration:none;">OpenRouter API</a> ·
-  <a href="https://open.er-api.com" target="_blank" rel="noopener noreferrer" style="color:#475569;text-decoration:none;">Wechselkurse</a> ·
-  <a href="https://www.google.com/s2/favicons" target="_blank" rel="noopener noreferrer" style="color:#475569;text-decoration:none;">Favicons</a>
-</div>
+<!-- ===== FOOTER: Quellenangaben & Version ===== -->
+<footer class="site-footer">
+  <span>TokenCompare v1.1.0</span> ·
+  <a href="https://vuejs.org" target="_blank" rel="noopener noreferrer">Vue 3.5</a> (MIT) ·
+  <a href="https://feathericons.com" target="_blank" rel="noopener noreferrer">Feather Icons</a> (MIT) ·
+  Daten: <a href="https://openrouter.ai" target="_blank" rel="noopener noreferrer">OpenRouter API</a> ·
+  <a href="https://open.er-api.com" target="_blank" rel="noopener noreferrer">Wechselkurse</a> ·
+  <a href="https://www.google.com/s2/favicons" target="_blank" rel="noopener noreferrer">Favicons</a>
+</footer>
 
-<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://unpkg.com/vue@3.5.48/dist/vue.global.prod.js" integrity="sha384-MEKlxmyEkre22xYo0/89HAPNUXQBZzPuW+vG+2gDdv9wGGt0pIVOINMTvMcZBCuy" crossorigin="anonymous"></script>
 <script src="app.js"></script>
 </body>
 </html>

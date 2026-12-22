@@ -1,4 +1,4 @@
-# ⚡ TokenCompare
+# ⚡ TokenCompare `v1.1.0`
 
 **Live LLM-Tokenpreise vergleichen** – Eine blitzschnelle Single-Page-Anwendung, die Modelle und Preise von der [OpenRouter API](https://openrouter.ai/) in einer sortierbaren, durchsuchbaren Tabelle darstellt.
 
@@ -9,18 +9,18 @@
 ## Features
 
 - **Live-Daten** aus dem vollständigen OpenRouter-Modellkatalog; Modelle ohne Preis bleiben sichtbar
-- **Sortierbare Tabelle** nach Name, Anbieter, Coding-Einschätzung, Input/Output/Cached/Effektiv-Preis und Kontext
-- **Suche** über Modellname, ID, Beschreibung oder Anbieter
-- **Preisfilter** zum optionalen Ausblenden von Modellen ohne Input-Preis
+- **Sortierbare Tabelle** nach Name, Favoriten, Anbieter, Coding-Einschätzung, Input/Output/Cache-Read/Effektiv-Preis und Kontext
+- **Suche** über Modellname, ID, Beschreibung oder Anbieter (mit Clear-Button und Shortcut `/`)
+- **Filter** – Favoriten, Mit Preis, Kostenlos (`$0`), Coding-Index, Mit Cache, Anbieter und Modalität
 - **Favoriten** – Sterne-Markierung, persistent in `localStorage`, bei Namenssortierung oben
-- **Favoriten-Filter** – nur Favoriten anzeigen
 - **Coding-Einschätzung** – Artificial Analysis Coding Index, wenn verfügbar; sonst Coding-Metadaten-Hinweis oder „Keine Daten“ (ohne erfundene Leistungsnote)
-- **Detail-Modal** – zeigt Anbieter, Preise, Kontext, Coding-Einschätzung und aufklappbar die vollständigen geladenen API-Daten
-- **Compare-Modal** – Bis zu 5 Modelle side-by-side vergleichen; günstigster Preis grün markiert
-- **Effektiv-Preis** – Gewichteter Mischpreis (Chat 70/30 oder Cache 60/25/15), umschaltbar
-- **Währungsumschaltung** USD/EUR mit Live-Wechselkurs
-- **Responsive Design** – Mobilansicht blendet Anbieter-, Cached- und Kontext-Spalten aus
-- **Dark Theme** – Augenschonendes Farbschema
+- **Detail-Modal** – zeigt Anbieter, Preise, Kontext, Coding-Einschätzung und aufklappbar die vollständigen geladenen API-Daten (schließbar mit `Esc`)
+- **Compare-Modal** – Bis zu 5 Modelle side-by-side vergleichen (mit sticky erster Spalte, Gleichstands-Erkennung, Link-Teilen via URL-Hash und Persistenz in `localStorage`)
+- **Effektiv-Preis & Kostenrechner** – Gewichteter Mischpreis (Chat 70/30, Cache 60/25/15 oder eigener Monatsmix in Millionen Tokens)
+- **Währungsumschaltung** USD/EUR mit Live-Wechselkurs (persistent in `localStorage`, schützt vor leeren Preisen bei fehlendem Kurs)
+- **Tastatur- & Barrierefreiheit** – echte Buttons, `aria-sort`/`aria-pressed`, `Esc` für Modals, `/` für die Suche
+- **Responsive Design** – Mobilansicht blendet Anbieter-, Cached- und Kontext-Spalten aus und vergrößert Touch-Targets
+- **Dark Theme** – Augenschonendes Farbschema mit `tabular-nums` für sauber ausgerichtete Preise
 
 ## Quick Start
 

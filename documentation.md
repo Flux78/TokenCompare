@@ -1,4 +1,4 @@
-# TokenCompare
+# TokenCompare `v1.1.0`
 
 Vergleicht LLM-Tokenpreise von der [OpenRouter API](https://openrouter.ai/docs/api/models) in einer sortierbaren, durchsuchbaren Tabelle.
 
@@ -99,6 +99,7 @@ Relevante Felder aus der API-Antwort:
   - `style-src`: `'self'`, `'unsafe-inline'`
   - `img-src`: `'self'`, `https://www.google.com`, `https://*.gstatic.com` (Google Favicons redirecten auf `t2.gstatic.com`)
   - `connect-src`: `https://openrouter.ai`, `https://open.er-api.com`
-  - `frame-ancestors 'none'` verhindert Clickjacking
+  - Hinweis: `frame-ancestors 'none'` wird von Browsern in `<meta>`-Tags ignoriert und sollte bei Bedarf als HTTP-Response-Header auf dem Webserver gesetzt werden.
+- **Subresource Integrity (SRI)**: Vue 3.5.48 ist fest gepinnt und per `sha384`-Integrity-Hash abgesichert.
 - **Kein `v-html`**: Alle API-Daten werden durch Vue's Text-Interpolation (`{{ }}`) sicher escaped
 - **`rel="noopener noreferrer"`**: Alle externen Links mit `target="_blank"` geschützt

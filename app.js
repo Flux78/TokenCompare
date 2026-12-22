@@ -2,52 +2,174 @@
 // TokenCompare – Vue 3 Composition API (Einseitige Anwendung)
 // Datenquelle: OpenRouter API (GET /api/v1/models)
 // =============================================================================
-const { createApp, ref, computed, watch, onMounted } = Vue;
+const APP_VERSION = '1.1.0';
+const { createApp, ref, computed, watch, onMounted, onBeforeUnmount } = Vue;
+
 createApp({
   setup() {
     // =========================================================================
-    // Zustand: Daten & UI
+    // Hilfsfunktionen für localStorage (robust gegen deaktivierten Speicher)
     // =========================================================================
-    const items = ref([]);       // Rohdaten (alle Modelle von der API)
-    const busy = ref(false);     // Ladezustand (während API-Aufruf)
-    const err = ref(null);       // Fehlermeldung bei API-Fehler
-    const q = ref('');           // Suchtext für Filterung
-    const sk = ref('name');      // Sortierschlüssel (Standardsortierung nach Name)
-    const up = ref(true);        // Sortierrichtung: true = aufsteigend, false = absteigend
-    const favf = ref(false);     // Favoriten-Filter aktiv (nur ★ anzeigen)
-    const pricedf = ref(false); // Optional nur Modelle mit Input-Preis anzeigen
-    const det = ref(null);       // Detail-Modal: aktuell ausgewähltes Modell-Objekt
-    const cl = ref([]);          // Compare-Liste (maximal 5 Modelle)
-    const sc = ref(false);       // Compare-Modal sichtbar
-    const favs = ref(readFavs()); // Favoriten-IDs aus localStorage
-    const updated = ref('');     // Zeitstempel der letzten API-Aktualisierung
+    function readJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw == null) return fallback;
+        return JSON.parse(raw);
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function writeJson(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+    }
+
+    function readFavs() {
+      const value = readJson('tc_fav', []);
+      return Array.isArray(value) ? value.filter(id => typeof id === 'string') : [];
+    }
+
+    function readString(key, allowed, fallback) {
+      try {
+        const val = localStorage.getItem(key);
+        return allowed.includes(val) ? val : fallback;
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function readCompareIdsFromHash() {
+      try {
+        const m = window.location.hash.match(/^#compare=(.+)$/);
+        if (!m) return [];
+        return m[1].split(',').map(decodeURIComponent).filter(Boolean).slice(0, 5);
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function readCompareIds() {
+      const fromHash = readCompareIdsFromHash();
+      if (fromHash.length) return fromHash;
+      const saved = readJson('tc_cmp', []);
+      return Array.isArray(saved) ? saved.filter(id => typeof id === 'string').slice(0, 5) : [];
+    }
 
     // =========================================================================
-    // Zustand: Einstellungen
+    // Zustand: Daten & UI
     // =========================================================================
-    const cur = ref('USD');           // Aktive Währung (USD oder EUR)
-    const rate = ref(null);           // EUR/USD-Wechselkurs (von open.er-api.com bezogen)
-    watch(favs, v => { try { localStorage.setItem('tc_fav', JSON.stringify(v)); } catch (_) {} }, { deep: true }); // automatisches Persistieren der Favoriten
-    const mix = ref('chat');          // Mischungsmodus für effektiven Preis ('chat' = 70/30, 'cached' = 60/25/15)
-    const mixLabel = computed(() => mix.value === 'chat' ? '70/30' : '60/25/15'); // Anzeigelabel der Mischungsverhältnisse
-    const mixName = computed(() => mix.value === 'chat' ? 'Chat 70/30' : 'Cache-Read 60/25/15'); // Ausgeschriebener Name des Modus
+    const items = ref([]);            // Rohdaten (alle Modelle von der API)
+    const busy = ref(false);          // Ladezustand (während API-Aufruf)
+    const err = ref(null);            // Fehlermeldung bei API-Fehler
+    const q = ref('');                // Suchtext für Filterung
+    const sk = ref('name');           // Sortierschlüssel (Standard: Name)
+    const up = ref(true);             // Sortierrichtung: true = aufsteigend
+    const favf = ref(false);          // Nur Favoriten anzeigen
+    const pricedf = ref(false);       // Nur Modelle mit Input-Preis anzeigen
+    const freef = ref(false);         // Nur kostenlose Modelle ($0 Input)
+    const benchf = ref(false);        // Nur Modelle mit Coding-Benchmark
+    const cachef = ref(false);        // Nur Modelle mit Cache-Read-Preis
+    const provf = ref('');            // Filter: Anbieter
+    const modf = ref('');             // Filter: Modalität
+    const det = ref(null);            // Detail-Modal: ausgewähltes Modell
+    const cl = ref([]);               // Compare-Liste (maximal 5 Modelle)
+    const savedCompareIds = ref(readCompareIds());
+    const sc = ref(false);            // Compare-Modal sichtbar
+    const copied = ref(false);        // Kurzzeitiges Feedback für „Link teilen“
+    const favs = ref(readFavs());     // Favoriten-IDs aus localStorage
+    const updated = ref('');          // Zeitstempel der letzten API-Aktualisierung
+    const searchInput = ref(null);    // Template-Ref für Shortcut „/“
+
+    // =========================================================================
+    // Zustand: Einstellungen & Rechner
+    // =========================================================================
+    const cur = ref(readString('tc_cur', ['USD', 'EUR'], 'USD'));
+    const rate = ref(null);           // EUR/USD-Wechselkurs (von open.er-api.com)
+    const rateLoading = ref(false);
+    const mix = ref(readString('tc_mix', ['chat', 'cached', 'custom'], 'chat'));
+    const showCalc = ref(false);
+    const calcIn = ref(1);            // Mio Input-Tokens / Monat
+    const calcOut = ref(0.3);         // Mio Output-Tokens / Monat
+    const calcCache = ref(0);         // Mio Cache-Read-Tokens / Monat
+
+    watch(favs, v => writeJson('tc_fav', v), { deep: true });
+    watch(cur, v => { try { localStorage.setItem('tc_cur', v); } catch (_) {} });
+    watch(mix, v => { try { localStorage.setItem('tc_mix', v); } catch (_) {} });
+    watch(cl, v => {
+      const ids = v.map(m => m.id);
+      savedCompareIds.value = ids;
+      writeJson('tc_cmp', ids);
+    }, { deep: true });
+
+    const calcTotal = computed(() => {
+      const a = Math.max(0, Number(calcIn.value) || 0);
+      const b = Math.max(0, Number(calcOut.value) || 0);
+      const c = Math.max(0, Number(calcCache.value) || 0);
+      return a + b + c;
+    });
+
+    const mixLabel = computed(() => {
+      if (mix.value === 'chat') return '70/30';
+      if (mix.value === 'cached') return '60/25/15';
+      const total = calcTotal.value;
+      if (!total) return 'Eigen';
+      return `${Math.round((Math.max(0, Number(calcIn.value) || 0) / total) * 100)}/${Math.round((Math.max(0, Number(calcOut.value) || 0) / total) * 100)}/${Math.round((Math.max(0, Number(calcCache.value) || 0) / total) * 100)}`;
+    });
+
+    const mixName = computed(() => {
+      if (mix.value === 'chat') return 'Chat 70/30 (Input/Output)';
+      if (mix.value === 'cached') return 'Cache-Read 60/25/15 (Input/Output/Cache)';
+      return `Eigener Monatsmix (${fmtNum(calcIn.value)}M In / ${fmtNum(calcOut.value)}M Out / ${fmtNum(calcCache.value)}M Cache)`;
+    });
+
+    const curTitle = computed(() => {
+      if (cur.value === 'EUR') return 'Auf USD umschalten';
+      if (rateLoading.value) return 'Wechselkurs wird geladen…';
+      if (rate.value == null) return 'Wechselkurs nicht verfügbar – klicken zum erneuten Laden';
+      return `Auf EUR umschalten (1 USD ≈ ${fmtNum(rate.value)} EUR)`;
+    });
 
     // =========================================================================
     // Abgeleitete Werte
     // =========================================================================
-    const cs = computed(() => new Set(cl.value.map(m => m.id))); // Set der Compare-IDs für schnelle O(1)-Prüfung
-    const sorts = [{ k: 'name', l: 'Name' }, { k: 'code', l: 'Coding' }, { k: 'input', l: 'Input' }, { k: 'output', l: 'Output' }, { k: 'cached', l: 'Cache Read' }, { k: 'eff', l: 'Effektiv' }, { k: 'ctx', l: 'Kontext' }, { k: 'prov', l: 'Anbieter' }];
+    const cs = computed(() => new Set(cl.value.map(m => m.id)));
+    const sorts = [
+      { k: 'name', l: 'Name' },
+      { k: 'fav', l: 'Favoriten' },
+      { k: 'code', l: 'Coding', t: 'Benchmarks stehen vor Metadaten-Hinweisen; unbekannte Werte bleiben am Ende' },
+      { k: 'input', l: 'Input' },
+      { k: 'output', l: 'Output' },
+      { k: 'cached', l: 'Cache Read' },
+      { k: 'eff', l: 'Effektiv' },
+      { k: 'ctx', l: 'Kontext' },
+      { k: 'prov', l: 'Anbieter' }
+    ];
 
-    // localStorage kann deaktiviert oder beschädigt sein; die App soll trotzdem starten.
-    function readFavs() {
-      try {
-        const value = JSON.parse(localStorage.getItem('tc_fav') || '[]');
-        return Array.isArray(value) ? value.filter(id => typeof id === 'string') : [];
-      } catch (_) { return []; }
-    }
+    const providers = computed(() => {
+      const set = new Set(items.value.map(m => prov(m)).filter(p => p && p !== '—'));
+      return [...set].sort((a, b) => a.localeCompare(b, 'de'));
+    });
+
+    const activeFavCount = computed(() => {
+      if (!items.value.length) return favs.value.length;
+      const present = new Set(items.value.map(m => m.id));
+      return favs.value.filter(id => present.has(id)).length;
+    });
+
+    const staleFavCount = computed(() => Math.max(0, favs.value.length - activeFavCount.value));
+
+    const favCountTitle = computed(() => {
+      const base = favf.value ? 'Favoriten-Filter deaktivieren' : 'Nur Favoriten anzeigen';
+      return staleFavCount.value > 0
+        ? `${base} (${staleFavCount.value} gespeicherte Favoriten nicht mehr im API-Katalog)`
+        : base;
+    });
+
+    const hasActiveFilters = computed(() => Boolean(
+      q.value || favf.value || pricedf.value || freef.value || benchf.value || cachef.value || provf.value || modf.value
+    ));
 
     // Domain-Mapping: API-Slug → Domain für Google Favicon Service
-    // Wird verwendet, um Provider-Favicons in der Tabelle anzuzeigen
     const domMap = {
       openai:'openai.com',anthropic:'anthropic.com',google:'ai.google.dev',meta:'llama.meta.com',
       mistralai:'mistral.ai',microsoft:'microsoft.com',cohere:'cohere.com',deepseek:'deepseek.com',
@@ -63,16 +185,18 @@ createApp({
     // =========================================================================
     // Daten-Transformation
     // =========================================================================
+    function prov(m) {
+      const name = String(m?.name || m?.id || '');
+      const i = name.indexOf(':');
+      return i > 0 ? name.slice(0, i).trim() : m?.id?.split('/')[0] || '—';
+    }
 
-    // Extrahiert den Provider-Namen aus dem Format "Anbieter: Modellname"
-    // Fallback: erstes Segment der ID vor dem Schrägstrich
-    function prov(m) { const n = String(m?.name || m?.id || ''), i = n.indexOf(':'); return i > 0 ? n.slice(0, i).trim() : m?.id?.split('/')[0] || '—'; }
+    function provIcon(m) {
+      const slug = (m.id || '').split('/')[0];
+      const d = domMap[slug];
+      return d ? 'https://www.google.com/s2/favicons?domain=' + d + '&sz=16' : null;
+    }
 
-    // Generiert Favicon-URL für den Provider (Google Favicons) oder null, falls kein Mapping existiert
-    function provIcon(m) { const slug = (m.id||'').split('/')[0], d = domMap[slug]; return d ? 'https://www.google.com/s2/favicons?domain='+d+'&sz=16' : null; }
-
-    // Liest einen numerisch gültigen Preis aus API-Rohdaten und rechnet auf /1M Tokens um
-    // t: 'prompt' | 'completion' | 'cached' (Cache-Read) | 'cacheWrite' (Cache-Write)
     function pr(m, t) {
       if (!m?.pricing) return null;
       const field = t === 'cached' ? 'input_cache_read' : t === 'cacheWrite' ? 'input_cache_write' : t;
@@ -82,131 +206,252 @@ createApp({
       return Number.isFinite(value) && value >= 0 ? value * 1e6 : null;
     }
 
-    // Liefert ein Emoji-Icon basierend auf den unterstützten Eingabe-Modalitäten
-    // Reihenfolge: Audio > Video > Image > Text
-    function icn(m) { const i = m.architecture?.input_modalities || []; if (i.includes('audio')) return '🎤'; if (i.includes('video')) return '🎬'; if (i.includes('image')) return '🖼️'; return '📝'; }
+    function icn(m) {
+      const i = m.architecture?.input_modalities || [];
+      if (i.includes('audio')) return '🎤';
+      if (i.includes('video')) return '🎬';
+      if (i.includes('image')) return '🖼️';
+      return '📝';
+    }
 
-    // Erzeugt Modalitäts-Tags aus den Architektur-Daten (Multimodal, Vision, Audio, Video, Text)
     function tags(m) {
-      const i = m.architecture?.input_modalities || [], mod = m.architecture?.modality || '', t = [];
-      if (i.length > 1 || mod.includes('+')) t.push('Multimodal'); else if (i.includes('image') || mod.includes('image')) t.push('Vision'); else if (i.includes('audio')) t.push('Audio'); else if (i.includes('video')) t.push('Video'); else t.push('Text');
+      const i = m.architecture?.input_modalities || [];
+      const mod = m.architecture?.modality || '';
+      const t = [];
+      if (i.length > 1 || mod.includes('+')) t.push('Multimodal');
+      else if (i.includes('image') || mod.includes('image')) t.push('Vision');
+      else if (i.includes('audio')) t.push('Audio');
+      else if (i.includes('video')) t.push('Video');
+      else t.push('Text');
       return t;
     }
 
-    // Deterministische Farbe für Provider-Dot per Hash-Verfahren
-    // Gleicher Provider-String → immer gleiche Farbe (stabil für Rendering)
-    function pc(p) { const c = ['#818cf8', '#34d399', '#fb7185', '#fbbf24', '#22d3ee', '#a78bfa', '#f472b6', '#a3e635']; let h = 0; for (let i = 0; i < p.length; i++) h = ((h << 5) - h) + p.charCodeAt(i); return c[Math.abs(h) % c.length]; }
+    function pc(p) {
+      const c = ['#818cf8', '#34d399', '#fb7185', '#fbbf24', '#22d3ee', '#a78bfa', '#f472b6', '#a3e635'];
+      let h = 0;
+      for (let i = 0; i < p.length; i++) h = ((h << 5) - h) + p.charCodeAt(i);
+      return c[Math.abs(h) % c.length];
+    }
 
     // =========================================================================
     // UI-Formatierung
     // =========================================================================
-
-    // Wandelt USD in EUR um, falls EUR-Modus aktiv ist und Wechselkurs bekannt
     function conv(v) {
       if (v == null) return null;
       if (cur.value !== 'EUR') return v;
-      return rate.value != null ? v * rate.value : null;
+      return rate.value != null ? v * rate.value : v;
     }
 
-    // Ermittelt CSS-Preis-Farbklasse anhand des Werts (p1 = günstig, p4 = teuer)
-    function cls(v) { if (v == null) return ''; const val = conv(v); if (val == null) return ''; if (val < 0.5) return 'p1'; if (val < 2) return 'p2'; if (val < 10) return 'p3'; return 'p4'; }
+    // Farbklassen immer auf USD-Basis berechnen, damit EUR-Umschaltung keine Farben verändert.
+    function cls(v) {
+      if (v == null || !Number.isFinite(v)) return '';
+      if (v < 0.5) return 'p1';
+      if (v < 2) return 'p2';
+      if (v < 10) return 'p3';
+      return 'p4';
+    }
 
-    // Formatiert Preise mit ausreichender Genauigkeit, damit kleine Werte nicht zu 0 gerundet werden.
+    function activeCurrencySymbol() {
+      return cur.value === 'EUR' && rate.value != null ? '€' : '$';
+    }
+
     function fm(v) {
       if (v == null || !Number.isFinite(v)) return '—';
       const amount = conv(v);
-      if (amount == null) return '—';
+      if (amount == null || !Number.isFinite(amount)) return '—';
       const formatted = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 8 }).format(amount);
-      return (cur.value === 'EUR' ? '€' : '$') + formatted;
+      return activeCurrencySymbol() + formatted;
     }
 
-    // Formatiert Zahlen im deutschen Locale (Punkt als Tausendertrennzeichen)
-    function n(nn) { if (!nn && nn !== 0) return '—'; return nn.toLocaleString('de-DE'); }
+    function fmtNum(v) {
+      const num = Number(v);
+      if (!Number.isFinite(num)) return '0';
+      return new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(num);
+    }
 
-    // Vollständige API-Antwort je Modell aufklappbar anzeigen; Vue-Interpolation escaped den Text.
-    function raw(m) { try { return JSON.stringify(m, null, 2) || 'Keine API-Daten'; } catch (_) { return 'API-Daten konnten nicht dargestellt werden.'; } }
+    function n(nn) {
+      if (!nn && nn !== 0) return '—';
+      return nn.toLocaleString('de-DE');
+    }
+
+    function raw(m) {
+      try { return JSON.stringify(m, null, 2) || 'Keine API-Daten'; }
+      catch (_) { return 'API-Daten konnten nicht dargestellt werden.'; }
+    }
 
     // =========================================================================
-    // Favoriten-Logik
+    // Favoriten & Detail-Modal
     // =========================================================================
-
-    // Prüft, ob ein Modell in der Favoritenliste enthalten ist
     function has(m) { return favs.value.includes(m.id); }
 
-    // Fügt Modell zu Favoriten hinzu oder entfernt es (Toggle)
-    function fav(m) { const i = favs.value.indexOf(m.id); i >= 0 ? favs.value.splice(i, 1) : favs.value.push(m.id); }
+    function fav(m) {
+      const i = favs.value.indexOf(m.id);
+      if (i >= 0) favs.value.splice(i, 1);
+      else favs.value.push(m.id);
+    }
+
+    function openDetail(m) { det.value = m; }
 
     // =========================================================================
-    // Effektiver Mischpreis (Chat: 70/30 Input/Output, Cache: 60/25/15 Input/Output/Cached)
+    // Effektiver Mischpreis / Monatskosten
     // =========================================================================
     function eff(m) {
       const inp = pr(m, 'prompt');
       const out = pr(m, 'completion');
       const cached = pr(m, 'cached');
       if (mix.value === 'chat') {
-        // Fehlende Preise nicht als 0 ansetzen: Das würde einen irreführenden Mischpreis ergeben.
         if (inp == null || out == null) return null;
         return inp * 0.7 + out * 0.3;
-      } else {
-        // Der Cache-Mix ist nur berechenbar, wenn alle drei Preise vorliegen.
+      }
+      if (mix.value === 'cached') {
         if (inp == null || out == null || cached == null) return null;
         return inp * 0.6 + out * 0.25 + cached * 0.15;
       }
+      const inM = Math.max(0, Number(calcIn.value) || 0);
+      const outM = Math.max(0, Number(calcOut.value) || 0);
+      const cacheM = Math.max(0, Number(calcCache.value) || 0);
+      if (inM + outM + cacheM === 0) return null;
+      if ((inM > 0 && inp == null) || (outM > 0 && out == null) || (cacheM > 0 && cached == null)) return null;
+      return (inp || 0) * inM + (out || 0) * outM + (cached || 0) * cacheM;
+    }
+
+    function effPer1M(m) {
+      const total = calcTotal.value;
+      const val = eff(m);
+      if (val == null || !total) return null;
+      return val / total;
     }
 
     // =========================================================================
     // Event-Handler
     // =========================================================================
+    function toggleMix() {
+      if (mix.value === 'chat') mix.value = 'cached';
+      else if (mix.value === 'cached') mix.value = showCalc.value ? 'custom' : 'chat';
+      else mix.value = 'chat';
+    }
 
-    // Schaltet zwischen Chat- und Cache-Mischungsmodus um
-    function toggleMix() { mix.value = mix.value === 'chat' ? 'cached' : 'chat'; }
+    function activateCustomMix() {
+      mix.value = 'custom';
+    }
 
-    // Schaltet zwischen USD und EUR um
-    function toggleCur() { cur.value = cur.value === 'USD' ? 'EUR' : 'USD'; }
+    async function toggleCur() {
+      if (cur.value === 'EUR') {
+        cur.value = 'USD';
+        return;
+      }
+      if (rate.value == null) {
+        await fetchRate();
+        if (rate.value == null) {
+          err.value = 'EUR-Wechselkurs konnte nicht geladen werden – Preise bleiben in USD.';
+          return;
+        }
+      }
+      cur.value = 'EUR';
+    }
 
-    // Holt den aktuellen EUR/USD-Wechselkurs von der kostenlosen open.er-api.com
     async function fetchRate() {
+      rateLoading.value = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
       try {
-        const r = await window.fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-cache' });
+        const r = await window.fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-cache', signal: controller.signal });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const d = await r.json();
         const eur = Number(d.rates?.EUR);
         if (d.result === 'success' && Number.isFinite(eur) && eur > 0) rate.value = eur;
-      } catch (_) { /* USD bleibt nutzbar, falls der Wechselkursdienst ausfällt. */ }
+      } catch (_) {
+        // USD bleibt nutzbar, falls der Wechselkursdienst nicht erreichbar ist.
+      } finally {
+        clearTimeout(timeout);
+        rateLoading.value = false;
+      }
     }
 
-    // Ändert Sortierschlüssel oder kippt die Sortierrichtung bei erneutem Klick
-    function srt(k) { if (sk.value === k) up.value = !up.value; else { sk.value = k; up.value = k === 'name'; } }
+    function srt(k) {
+      if (sk.value === k) up.value = !up.value;
+      else {
+        sk.value = k;
+        up.value = k === 'name' || k === 'prov';
+      }
+    }
+
+    function ariaSort(k) {
+      if (sk.value !== k) return 'none';
+      return up.value ? 'ascending' : 'descending';
+    }
+
+    function resetFilters() {
+      q.value = '';
+      favf.value = false;
+      pricedf.value = false;
+      freef.value = false;
+      benchf.value = false;
+      cachef.value = false;
+      provf.value = '';
+      modf.value = '';
+    }
+
+    // Tastaturkürzel: Escape schließt Modals, "/" fokussiert die Suche.
+    function onKeydown(e) {
+      if (e.key === 'Escape') {
+        if (det.value) { det.value = null; return; }
+        if (sc.value) { sc.value = false; return; }
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tag = (e.target?.tagName || '').toLowerCase();
+        if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && searchInput.value) {
+          e.preventDefault();
+          searchInput.value.focus();
+        }
+      }
+    }
 
     // =========================================================================
     // Gefilterte & sortierte Liste
     // =========================================================================
-
-    // Wendet Suchtext-Filter und optionalen Favoriten-Filter auf die Rohdaten an
     const show = computed(() => {
       let l = items.value;
-      // Textsuche über Name, ID und Provider-Name
-      if (q.value) { const s = q.value.toLowerCase(); l = l.filter(m => String(m.name || '').toLowerCase().includes(s) || m.id.toLowerCase().includes(s) || String(m.description || '').toLowerCase().includes(s) || prov(m).toLowerCase().includes(s)); }
-      // Favoriten-Filter: nur Modelle in der Favoritenliste
+      if (q.value) {
+        const s = q.value.trim().toLowerCase();
+        if (s) {
+          l = l.filter(m =>
+            String(m.name || '').toLowerCase().includes(s) ||
+            m.id.toLowerCase().includes(s) ||
+            String(m.description || '').toLowerCase().includes(s) ||
+            prov(m).toLowerCase().includes(s)
+          );
+        }
+      }
       if (favf.value) l = l.filter(m => favs.value.includes(m.id));
-      // Preisfilter ist optional; standardmäßig bleiben auch nicht bepreiste Modelle sichtbar.
       if (pricedf.value) l = l.filter(m => pr(m, 'prompt') != null);
+      if (freef.value) l = l.filter(m => pr(m, 'prompt') === 0);
+      if (benchf.value) l = l.filter(m => coding(m).kind === 'benchmark');
+      if (cachef.value) l = l.filter(m => pr(m, 'cached') != null);
+      if (provf.value) l = l.filter(m => prov(m) === provf.value);
+      if (modf.value) l = l.filter(m => tags(m).includes(modf.value));
       return l;
     });
 
-    // Sortiert die gefilterte Liste (Favoriten nur bei Name-Sortierung bevorzugt)
     const rows = computed(() => {
-      const l = [...show.value], f = new Set(favs.value);
+      const l = [...show.value];
+      const f = new Set(favs.value);
       l.sort((a, b) => {
-        // Favoriten nur bei Standardsortierung nach Name an den Anfang
         if (sk.value === 'name') {
-          const af = f.has(a.id) ? 0 : 1, bf = f.has(b.id) ? 0 : 1;
+          const af = f.has(a.id) ? 0 : 1;
+          const bf = f.has(b.id) ? 0 : 1;
           if (af !== bf) return af - bf;
         }
         let c = 0;
         switch (sk.value) {
-          case 'name': c = (a.name || '').localeCompare(b.name || ''); break;
-          case 'prov': c = prov(a).localeCompare(prov(b)); break;
+          case 'name': c = (a.name || '').localeCompare(b.name || '', 'de'); break;
+          case 'prov': c = prov(a).localeCompare(prov(b), 'de'); break;
+          case 'fav': {
+            const af = f.has(a.id) ? 1 : 0;
+            const bf = f.has(b.id) ? 1 : 0;
+            if (af !== bf) return up.value ? bf - af : af - bf;
+            return (a.name || '').localeCompare(b.name || '', 'de');
+          }
           case 'input': return compareNullable(pr(a, 'prompt'), pr(b, 'prompt'), up.value);
           case 'output': return compareNullable(pr(a, 'completion'), pr(b, 'completion'), up.value);
           case 'cached': return compareNullable(pr(a, 'cached'), pr(b, 'cached'), up.value);
@@ -219,7 +464,6 @@ createApp({
       return l;
     });
 
-    // Fehlende Werte bleiben unabhängig von der Sortierrichtung am Ende.
     function compareNullable(a, b, ascending = true) {
       if (a == null && b == null) return 0;
       if (a == null) return 1;
@@ -227,7 +471,6 @@ createApp({
       return ascending ? a - b : b - a;
     }
 
-    // Benchmarkwerte und Heuristiken sind nicht direkt vergleichbar: Benchmarkdaten zuerst.
     function compareCoding(a, b, ascending = true) {
       const ra = coding(a), rb = coding(b);
       const rank = { unknown: 0, estimate: 1, benchmark: 2 };
@@ -240,47 +483,58 @@ createApp({
     }
 
     // =========================================================================
-    // Compare-Modal: Tabellenzeilen generieren
+    // Compare-Modal: Tabellenzeilen & Bestwerte (mit Gleichstand-Erkennung)
     // =========================================================================
     const cr = computed(() => {
       if (!cl.value.length) return [];
-      // Jede Zeile repräsentiert eine Eigenschaft, die für alle verglichenen Modelle angezeigt wird
       const r = [
         { k: 'prov', i: '🏢', l: 'Anbieter', c: cl.value.map(m => prov(m)) },
         { k: 'code', i: '💻', l: 'Coding-Einschätzung', c: cl.value.map(m => coding(m).label) },
         { k: 'input', i: '📥', l: 'Input / 1M', c: cl.value.map(m => fm(pr(m, 'prompt'))) },
         { k: 'output', i: '📤', l: 'Output / 1M', c: cl.value.map(m => fm(pr(m, 'completion'))) },
       ];
-      // Cached-Zeile nur anzeigen, wenn mindestens ein Modell Cache-Preise hat
-      if (cl.value.some(m => pr(m, 'cached') != null)) r.push({ k: 'cached', i: '💾', l: 'Cache Read / 1M', c: cl.value.map(m => pr(m, 'cached') != null ? fm(pr(m, 'cached')) : '—') });
-      if (cl.value.some(m => pr(m, 'cacheWrite') != null)) r.push({ k: 'cacheWrite', i: '📝', l: 'Cache Write / 1M', c: cl.value.map(m => pr(m, 'cacheWrite') != null ? fm(pr(m, 'cacheWrite')) : '—') });
-      r.push({ k: 'eff', i: '💰', l: 'Effektiv / 1M', c: cl.value.map(m => fm(eff(m))) });
+      if (cl.value.some(m => pr(m, 'cached') != null)) {
+        r.push({ k: 'cached', i: '💾', l: 'Cache Read / 1M', c: cl.value.map(m => pr(m, 'cached') != null ? fm(pr(m, 'cached')) : '—') });
+      }
+      if (cl.value.some(m => pr(m, 'cacheWrite') != null)) {
+        r.push({ k: 'cacheWrite', i: '📝', l: 'Cache Write / 1M', c: cl.value.map(m => pr(m, 'cacheWrite') != null ? fm(pr(m, 'cacheWrite')) : '—') });
+      }
+      r.push({ k: 'eff', i: '💰', l: mix.value === 'custom' ? 'Kosten / Monat' : 'Effektiv / 1M', c: cl.value.map(m => fm(eff(m))) });
       r.push({ k: 'ctx', i: '📐', l: 'Kontext', c: cl.value.map(m => m.context_length ? n(m.context_length) + ' T' : '—') });
       r.push({ k: 'out', i: '📏', l: 'Max Output', c: cl.value.map(m => m.top_provider?.max_completion_tokens ? n(m.top_provider.max_completion_tokens) + ' T' : '—') });
       r.push({ k: 'arch', i: '🏗️', l: 'Architektur', c: cl.value.map(m => m.architecture?.modality || m.architecture?.model_type || '—') });
-      // Tokenizer-Zeile nur anzeigen, wenn mindestens ein Modell diese Info bereitstellt
-      if (cl.value.some(m => m.architecture?.tokenizer)) r.push({ k: 'tok', i: '🔤', l: 'Tokenizer', c: cl.value.map(m => m.architecture?.tokenizer || '—') });
+      if (cl.value.some(m => m.architecture?.tokenizer)) {
+        r.push({ k: 'tok', i: '🔤', l: 'Tokenizer', c: cl.value.map(m => m.architecture?.tokenizer || '—') });
+      }
       return r;
     });
 
-    // Ermittelt für eine Preiskategorie das günstigste Modell in der Compare-Liste
-    // Wird verwendet, um die beste Option grün zu markieren
+    function bestValues(rk) {
+      if (rk === 'eff') return cl.value.map(m => eff(m));
+      if (rk === 'input') return cl.value.map(m => pr(m, 'prompt'));
+      if (rk === 'output') return cl.value.map(m => pr(m, 'completion'));
+      if (rk === 'cached') return cl.value.map(m => pr(m, 'cached'));
+      if (rk === 'cacheWrite') return cl.value.map(m => pr(m, 'cacheWrite'));
+      if (rk === 'ctx') return cl.value.map(m => Number.isFinite(m.context_length) ? m.context_length : null);
+      if (rk === 'out') return cl.value.map(m => Number.isFinite(m.top_provider?.max_completion_tokens) ? m.top_provider.max_completion_tokens : null);
+      return null;
+    }
+
     function best(rk, ci) {
-      if (!['input', 'output', 'cached', 'eff'].includes(rk)) return false;
-      let v;
-      if (rk === 'eff') {
-        v = cl.value.map(m => eff(m));
-      } else {
-        v = cl.value.map(m => pr(m, rk === 'input' ? 'prompt' : rk === 'output' ? 'completion' : 'cached'));
-      }
-      const vl = v.map((x, i) => x != null ? { v: x, i } : null).filter(x => x);
-      if (!vl.length) return false;
-      const m = vl.reduce((a, b) => a.v < b.v ? a : b);
-      return m.i === ci;
+      const vals = bestValues(rk);
+      if (!vals) return false;
+      const valid = vals.filter(x => x != null && Number.isFinite(x));
+      if (!valid.length || vals[ci] == null) return false;
+      const target = (rk === 'ctx' || rk === 'out') ? Math.max(...valid) : Math.min(...valid);
+      return vals[ci] === target;
+    }
+
+    function bestLabel(rk) {
+      return (rk === 'ctx' || rk === 'out') ? 'Größter' : 'Günstigster';
     }
 
     // =========================================================================
-    // Coding-Einschätzung: Benchmarkwerte klar von nicht kalibrierten Schätzungen trennen.
+    // Coding-Einschätzung
     // =========================================================================
     function coding(m) {
       const raw = m?.benchmarks?.artificial_analysis?.coding_index;
@@ -288,7 +542,9 @@ createApp({
       if (Number.isFinite(index) && index >= 0) {
         const score = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(index);
         return {
-          kind: 'benchmark', score: index, label: 'AA ' + score,
+          kind: 'benchmark',
+          score: index,
+          label: 'AA ' + score,
           title: 'OpenRouter-Metadaten: Artificial Analysis Coding Index ' + score + ' (unveränderter Indexwert, kein 5-Sterne-Rating)'
         };
       }
@@ -298,14 +554,19 @@ createApp({
       const coderName = /\bcoder\b|code[-_ ]?gen/i.test(text);
       const codingDescription = /\bcoding\b|code generation|\bprogramming\b|software engineer|software development|coding assistant/i.test(text);
       if (!dedicated && !coderName && !codingDescription) {
-        return { kind: 'unknown', score: null, label: 'Keine Daten', title: 'Keine Coding-Benchmarkdaten oder eindeutigen Coding-Hinweise gefunden' };
+        return {
+          kind: 'unknown',
+          score: null,
+          label: 'Keine Daten',
+          title: 'Keine Coding-Benchmarkdaten oder eindeutigen Coding-Hinweise gefunden'
+        };
       }
 
-      // Nur das Vorhandensein/Stärke eines Coding-Hinweises bewerten, nicht die Modellleistung.
       const estimate = dedicated ? 3 : (coderName ? 2 : 1);
       const reason = dedicated ? 'spezialisierter Coding-Modellname' : (coderName ? 'Coding-Hinweis im Modellnamen' : 'Coding-Angabe in der Beschreibung');
       return {
-        kind: 'estimate', score: estimate,
+        kind: 'estimate',
+        score: estimate,
         label: dedicated ? 'Coding-Fokus' : (coderName ? 'Name-Hinweis' : 'Text-Hinweis'),
         title: 'Metadaten-Hinweis (' + reason + '); keine benchmark-basierte Aussage über die tatsächliche Coding-Leistung'
       };
@@ -314,58 +575,109 @@ createApp({
     // =========================================================================
     // Compare-Liste verwalten (maximal 5 Modelle)
     // =========================================================================
+    function compareBtnTitle(m) {
+      if (cs.value.has(m.id)) return 'Vom Vergleich entfernen';
+      if (cl.value.length >= 5) return 'Maximal 5 Modelle im Vergleich';
+      return 'Zum Vergleich hinzufügen';
+    }
 
-    // Fügt ein Modell zur Compare-Liste hinzu oder entfernt es (Toggle)
-    // Öffnet Compare-Modal automatisch ab 2 Modellen
     function cmp(m) {
-      if (cs.value.has(m.id)) { cl.value = cl.value.filter(x => x.id !== m.id); return; }
+      if (cs.value.has(m.id)) {
+        cl.value = cl.value.filter(x => x.id !== m.id);
+        if (cl.value.length < 2) sc.value = false;
+        return;
+      }
       if (cl.value.length >= 5) return;
       cl.value.push(m);
       if (cl.value.length >= 2) sc.value = true;
     }
 
-    // Entfernt ein Modell aus der Compare-Liste; schließt Modal unter 2 Modellen
-    function rc(m) { cl.value = cl.value.filter(x => x.id !== m.id); if (cl.value.length < 2) sc.value = false; }
+    function rc(m) {
+      cl.value = cl.value.filter(x => x.id !== m.id);
+      if (cl.value.length < 2) sc.value = false;
+    }
+
+    function clearCompare() {
+      cl.value = [];
+      sc.value = false;
+      if (window.location.hash.startsWith('#compare=')) {
+        try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_) {}
+      }
+    }
+
+    async function copyCompareLink() {
+      if (!cl.value.length) return;
+      const hash = '#compare=' + cl.value.map(m => encodeURIComponent(m.id)).join(',');
+      const url = window.location.origin + window.location.pathname + window.location.search + hash;
+      try { window.history.replaceState(null, '', hash); } catch (_) {}
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
+        copied.value = true;
+        setTimeout(() => { copied.value = false; }, 1800);
+      } catch (_) {
+        err.value = 'Link konnte nicht automatisch kopiert werden. Er steht jetzt in der Adresszeile.';
+      }
+    }
 
     // =========================================================================
     // API-Aufrufe
     // =========================================================================
-
-    // Lädt alle Modelle von der OpenRouter API; Modelle ohne Preisangaben bleiben enthalten.
     async function load() {
       busy.value = true;
       err.value = null;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 15000);
-        let r;
-        try {
-          r = await window.fetch('https://openrouter.ai/api/v1/models', { cache: 'no-cache', signal: controller.signal });
-        } finally { clearTimeout(timeout); }
+        const r = await window.fetch('https://openrouter.ai/api/v1/models', { cache: 'no-cache', signal: controller.signal });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const d = await r.json();
         if (!Array.isArray(d.data)) throw new Error('Unerwartetes API-Antwortformat');
-        // Alle von OpenRouter gelieferten Modelle behalten; fehlende Preise werden als „—“ gezeigt.
         const refreshed = d.data.filter(m => m && typeof m === 'object' && typeof m.id === 'string');
         const byId = new Map(refreshed.map(m => [m.id, m]));
         items.value = refreshed;
-        cl.value = cl.value.map(m => byId.get(m.id)).filter(Boolean);
+
+        const targetIds = cl.value.length ? cl.value.map(m => m.id) : savedCompareIds.value;
+        cl.value = targetIds.map(id => byId.get(id)).filter(Boolean).slice(0, 5);
+        if (readCompareIdsFromHash().length >= 2 && cl.value.length >= 2) sc.value = true;
+
         if (det.value) det.value = byId.get(det.value.id) || null;
         if (cl.value.length < 2) sc.value = false;
         updated.value = new Date().toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'medium' });
       } catch (e) {
         err.value = e.name === 'AbortError' ? 'Zeitüberschreitung beim Laden der Modelle.' : 'Fehler: ' + e.message;
       } finally {
+        clearTimeout(timeout);
         busy.value = false;
       }
     }
 
-    // Initiale Datenladung beim Start
-    onMounted(() => { load(); fetchRate(); });
+    function refreshAll() {
+      load();
+      fetchRate();
+    }
 
-    // =========================================================================
-    // Template-Binding: Alle reaktiven Werte und Funktionen für das Vue-Template
-    // =========================================================================
-    return { items, busy, err, q, sk, up, favf, pricedf, det, cl, sc, favs, updated, cur, rate, mixLabel, mixName, cs, sorts, prov, provIcon, pr, icn, tags, pc, cls, fm, n, raw, has, fav, srt, show, rows, cr, best, coding, cmp, rc, load, eff, toggleMix, toggleCur };
+    onMounted(() => {
+      window.addEventListener('keydown', onKeydown);
+      refreshAll();
+    });
+
+    onBeforeUnmount(() => {
+      window.removeEventListener('keydown', onKeydown);
+    });
+
+    return {
+      appVersion: APP_VERSION,
+      items, busy, err, q, sk, up,
+      favf, pricedf, freef, benchf, cachef, provf, modf,
+      det, cl, sc, copied, favs, updated, searchInput,
+      cur, rate, showCalc, calcIn, calcOut, calcCache, calcTotal,
+      mix, mixLabel, mixName, curTitle,
+      cs, sorts, providers, activeFavCount, favCountTitle, hasActiveFilters,
+      prov, provIcon, pr, icn, tags, pc, cls, fm, fmtNum, n, raw,
+      has, fav, openDetail, srt, ariaSort, resetFilters,
+      show, rows, cr, best, bestLabel, coding,
+      compareBtnTitle, cmp, rc, clearCompare, copyCompareLink,
+      refreshAll, eff, effPer1M, toggleMix, activateCustomMix, toggleCur
+    };
   }
 }).mount('#app');

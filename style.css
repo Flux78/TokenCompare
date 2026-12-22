@@ -1,41 +1,77 @@
 /* =============================================================================
-   TokenCompare – Dark-Theme Stylesheet
+   TokenCompare – Dark-Theme Stylesheet (v1.1.0)
    ============================================================================= */
 
 /* === GLOBAL RESET & GRUNDEINSTELLUNGEN === */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+}
+
 body {
   margin: 0;
+  display: flex;
+  flex-direction: column;
   background: #0f1319;        /* Dunkler Hintergrund */
-  color: #e2e8f0;              /* Helle Textfarbe für Kontrast */
-  font-family: system-ui, sans-serif;
+  color: #e2e8f0;             /* Helle Textfarbe für Kontrast */
+  font-family: system-ui, -apple-system, sans-serif;
   font-size: 14px;
 }
 
-/* Hauptcontainer – zentriert, maximale Breite 1200px */
+/* Hauptcontainer – zentriert, maximale Breite 1280px, füllt Viewport-Höhe */
 #app {
-  max-width: 1200px;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1280px;
+  min-height: 0;
   margin: 0 auto;
-  padding: 12px 16px;
+  padding: 12px 16px 8px;
+}
+
+/* Tastatur-Fokusring für gute Bedienbarkeit */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
 }
 
 /* === INPUT-FELD (Suchleiste) === */
-input {
-  width: 100%;
-  background: #0b0f16;         /* Noch dunkler als Body für Tiefe */
-  border: 1px solid #1e293b;
+input[type="search"],
+input[type="number"],
+.filter-select {
+  background: #0b0f16;
+  border: 1px solid #263144;
   border-radius: 6px;
-  padding: 7px 10px 7px 28px;  /* Links Platz für Such-Icon */
-  font-size: 12px;
   color: #e2e8f0;
-  outline: none;
+  font-family: inherit;
 }
 
-input:focus {
-  border-color: #4f46e5;       /* Indigo-Fokusring */
+.srch input {
+  width: 100%;
+  padding: 8px 34px 8px 32px;
+  font-size: 13px;
 }
 
-input::placeholder {
-  color: #475569;               /* Dezente Platzhalterfarbe */
+.srch input:focus {
+  border-color: #6366f1;
+}
+
+.srch input::placeholder {
+  color: #64748b;
+}
+
+/* Entfernt natives WebKit-Clear-Icon, da eigener Clear-Button vorhanden */
+.srch input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 /* === LAYOUT-HILFSKLASSEN === */
@@ -56,271 +92,528 @@ input::placeholder {
   justify-content: space-between;
   margin-bottom: 10px;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .header-start, .header-end {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .logo-icon { font-size: 18px; }
 
 /* Logo mit Farbverlauf (Indigo → Violett) */
 .logo-text {
-  font-size: 15px;
+  font-size: 16px;
   background: linear-gradient(135deg, #818cf8, #a78bfa, #c084fc);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
-/* LLM-Badge (Pille) */
-.badge-llm {
-  font-size: 9px;
+/* LLM-Badge & Versions-Badge */
+.badge-llm,
+.badge-version {
+  font-size: 10px;
   background: #151b26;
-  border: 1px solid #1e293b;
+  border: 1px solid #263144;
   padding: 2px 8px;
   border-radius: 999px;
-  color: #64748b;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.badge-version {
+  font-variant-numeric: tabular-nums;
+  color: #818cf8;
+  border-color: rgba(129, 140, 248, 0.3);
 }
 
 /* Letztes Update-Datum */
-.status-text { font-size: 10px; color: #475569; }
+.status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-busy { color: #a78bfa; }
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  flex-shrink: 0;
+}
+
+.status-dot-busy {
+  background: #a78bfa;
+  animation: pulse-dot 1s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
 
 /* =============================================================================
-   SUCHLEISTE & SORTIER-CHIPS
+   SUCHLEISTE, FILTER & SORTIER-CHIPS
    ============================================================================= */
 .search-section { margin-bottom: 10px; }
 
-/* Chip-Reihe (Sortierbuttons) */
+.srch { position: relative; }
+
+.srch svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  color: #64748b;
+  pointer-events: none;
+}
+
+.srch-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.srch-clear:hover {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+/* Chip-Reihen (Filter & Sortierbuttons) */
 .chips-row {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 5px;
   flex-wrap: wrap;
-  margin-top: 6px;
+  margin-top: 7px;
+}
+
+.chips-sort { margin-top: 6px; }
+
+.chips-label {
+  font-size: 11px;
+  color: #64748b;
+  margin-right: 2px;
+}
+
+.filter-select {
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #cbd5e1;
+  background: #141b26;
+  cursor: pointer;
+  max-width: 170px;
+}
+
+.filter-select:hover {
+  background: #1c2534;
 }
 
 /* Pfeil-Indikator für aktive Sortierung */
-.sort-arrow { color: #818cf8; font-size: 9px; }
+.sort-arrow { color: #a78bfa; font-size: 10px; }
+
+/* Optionaler Kostenrechner */
+.calc-panel {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid #263144;
+  border-radius: 8px;
+  background: #131821;
+}
+
+.calc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.calc-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.calc-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.calc-input {
+  width: 72px;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.calc-note {
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
 
 /* =============================================================================
    TABELLE (Hauptbereich)
    ============================================================================= */
 
-/* Tabellen-Container mit fester Höhe und Scrollen */
+/* Tabellen-Container nutzt verbleibende Viewport-Höhe dynamisch */
 .table-wrap {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  height: 68vh;                /* 68 % der Viewport-Höhe */
-  border: 1px solid #1e293b;
+  min-height: 320px;
+  border: 1px solid #263144;
   border-radius: 8px;
   background: #131821;
+  overflow: hidden;
 }
 
 /* Scrollbarer Tabellenkörper */
 .table-scroll {
-  flex: 1;
-  overflow-y: auto;
-  border-radius: 8px 8px 0 0;
+  flex: 1 1 auto;
+  overflow: auto;
 }
 
 /* Tabellen-Grundstil */
-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 
 /* Tabellenkopf – aufrecht, dezent */
 th {
-  text-align: left;
-  padding: 8px 10px;
-  color: #64748b;
-  font-size: 10px;
+  padding: 0;
+  color: #94a3b8;
+  font-size: 10.5px;
   text-transform: uppercase;
-  border-bottom: 2px solid #1e293b;
+  letter-spacing: 0.02em;
+  border-bottom: 2px solid #263144;
+  white-space: nowrap;
+}
+
+.th-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 9px 10px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
   cursor: pointer;
 }
 
-th:hover { color: #94a3b8; }
+.th-btn:hover { color: #e2e8f0; }
+.th-btn-center { justify-content: center; }
+.th-btn-right { justify-content: flex-end; }
+.th-unit { font-size: 9.5px; opacity: 0.7; text-transform: none; }
 
 /* Tabellenzellen */
 td { padding: 7px 10px; border-bottom: 1px solid #1e293b; color: #cbd5e1; }
 
-/* Zeilen-Hover (sehr subtil) */
-tr:hover td { background: rgba(99, 102, 241, 0.03); }
+/* Zeilen-Hover */
+tbody tr:hover td { background: rgba(99, 102, 241, 0.05); }
 
-/* Sticky-Header beim Scrollen (fixiert oben) */
-.th-sticky {
-  position: sticky;
-  top: 0;
-  background: #131821;
-  z-index: 2;
-}
-
-/* Zentrierte Sticky-Spalte (Stern) */
-.th-sticky-center {
-  position: sticky;
-  top: 0;
-  background: #131821;
-  z-index: 2;
-  width: 28px;
-  text-align: center;
-}
-
-/* Rechtsbündige Sticky-Spalte (Compare-Button) */
+/* Sticky-Header beim Scrollen */
+.th-sticky,
+.th-sticky-center,
 .th-sticky-right {
   position: sticky;
   top: 0;
   background: #131821;
   z-index: 2;
-  width: 40px;
-  text-align: right;
 }
+
+.th-sticky-center { width: 34px; text-align: center; }
+.th-sticky-right { width: 42px; text-align: right; }
 
 .row-click { cursor: pointer; }
 .cell-center { text-align: center; }
 
 /* === STERN (Favorit) === */
-.star { cursor: pointer; font-size: 13px; }
+.star-btn {
+  padding: 2px 5px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.star-btn:hover { background: rgba(250, 204, 21, 0.12); }
 .star-on { color: #facc15; }   /* Aktiv (gelb) */
-.star-off { color: #334155; }  /* Inaktiv (dunkelgrau) */
+.star-off { color: #64748b; }  /* Inaktiv (gut lesbares Grau) */
 
-.model-name { font-weight: 500; }
+.model-cell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.model-icon { font-size: 14px; flex-shrink: 0; }
+.model-meta { min-width: 0; }
+.model-name { font-weight: 500; color: #e2e8f0; }
 
 .model-tags {
   display: flex;
-  gap: 3px;
+  gap: 4px;
   margin-top: 2px;
   flex-wrap: wrap;
 }
 
 /* Anbieter-Zelle: Favicon + Name */
 .provider-cell {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  color: #64748b;
+  gap: 6px;
+  color: #94a3b8;
+  white-space: nowrap;
 }
 
-.stars-empty { color: #2d3748; font-size: 10px; }
+.provider-favicon {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
 
 /* Transparente Coding-Einschätzung: Benchmark, grobe Schätzung oder fehlende Daten. */
 .coding-rating {
   display: inline-block;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   font-family: system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 .coding-benchmark { color: #a78bfa; }
 .coding-estimate { color: #fbbf24; }
-.coding-unknown { color: #64748b; font-weight: 500; }
+.coding-unknown { color: #94a3b8; font-weight: 500; }
 .detail-rating { margin-top: 4px; font-size: 14px; }
-.rating-note { margin-top: 4px; color: #64748b; font-size: 9px; line-height: 1.4; }
-.raw-details summary { color: #94a3b8; font-size: 10px; font-weight: 600; cursor: pointer; }
+.rating-note { margin-top: 4px; color: #94a3b8; font-size: 10.5px; line-height: 1.4; }
+.raw-details summary { color: #cbd5e1; font-size: 11px; font-weight: 600; cursor: pointer; }
 .raw-json {
   max-height: 240px;
   overflow: auto;
   margin: 8px 0 0;
   color: #94a3b8;
-  font-size: 9px;
+  font-size: 10.5px;
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 /* === PREIS-DARSTELLUNG === */
-
-/* Preis-Badge (Monospace, abgerundet) */
 .price {
   display: inline-block;
-  padding: 1px 6px;
+  padding: 2px 6px;
   border-radius: 4px;
   font-weight: 600;
-  font-family: monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-/* Kontext-Wert (Monospace, dezenter) */
+/* Kontext-Wert */
 .price-value {
-  font-family: monospace;
-  font-size: 11px;
-  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: #94a3b8;
+  white-space: nowrap;
 }
 
-/* Preis-Farbklassen: p1 = günstig (grün) → p4 = teuer (rot) */
-.p1 { background: rgba(16, 185, 129, 0.1); color: #34d399; }
-.p2 { background: rgba(251, 191, 36, 0.1); color: #fbbf24; }
-.p3 { background: rgba(251, 146, 60, 0.1); color: #fb923c; }
-.p4 { background: rgba(248, 113, 113, 0.1); color: #f87171; }
+.empty-dash { color: #64748b; }
+
+/* Preis-Farbklassen (auf USD-Basis normiert): p1 = günstig → p4 = teuer */
+.p1 { background: rgba(16, 185, 129, 0.12); color: #34d399; }
+.p2 { background: rgba(251, 191, 36, 0.12); color: #fbbf24; }
+.p3 { background: rgba(251, 146, 60, 0.12); color: #fb923c; }
+.p4 { background: rgba(248, 113, 113, 0.12); color: #f87171; }
 
 /* Compare-Button in der Tabelle */
 .compare-btn {
-  padding: 3px 7px;
-  border-radius: 4px;
-  font-size: 10px;
+  min-width: 28px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  background: transparent;
+  color: #94a3b8;
+  border: 1px solid #263144;
   cursor: pointer;
-  font-weight: 500;
+}
+
+.compare-btn:hover:not(:disabled) {
+  background: #1c2534;
+  color: #e2e8f0;
+}
+
+.compare-btn-on {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+  border-color: rgba(129, 140, 248, 0.45);
+}
+
+.compare-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 /* =============================================================================
    TABELLEN-FUSSZEILE
    ============================================================================= */
 .footer-bar {
-  padding: 6px 10px;
-  border-top: 1px solid #1e293b;
+  padding: 8px 12px;
+  border-top: 1px solid #263144;
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
-  color: #475569;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #94a3b8;
   background: #131821;
-  border-radius: 0 0 8px 8px;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Link zum Öffnen des Compare-Modals */
-.compare-link {
-  color: #818cf8;
+.footer-compare {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compare-hint {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.footer-reset-btn {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid #263144;
+  background: #151b26;
+  color: #94a3b8;
+  font-size: 11px;
   cursor: pointer;
+}
+
+.footer-reset-btn:hover {
+  color: #e2e8f0;
+  background: #1c2534;
+}
+
+/* Button zum Öffnen des Compare-Modals */
+.compare-link {
+  padding: 3px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  border-radius: 5px;
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+  cursor: pointer;
+  font-size: 11px;
   font-weight: 600;
-  text-decoration: none;
+}
+
+.compare-link:hover {
+  background: rgba(99, 102, 241, 0.24);
+  color: #e0e7ff;
 }
 
 /* =============================================================================
-   UMSCHALT-CHIPS (Mischungsmodus & Währung)
+   UMSCHALT-CHIPS (Mischungsmodus, Rechner & Währung)
    ============================================================================= */
-.toggle-chip {
-  font-size: 9px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  cursor: pointer;
-  white-space: nowrap;
-  border: 1px solid #3730a3;
-  background: #1c1733;
-  color: #a78bfa;
-}
-.toggle-chip-curr {
-  font-size: 9px;
-  padding: 2px 8px;
+.toggle-chip,
+.toggle-chip-curr,
+.toggle-chip-calc {
+  font-size: 11px;
+  padding: 4px 10px;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
   font-weight: 600;
-  border: 1px solid #065f46;
+}
+
+.toggle-chip {
+  border: 1px solid #4338ca;
+  background: #1c1733;
+  color: #c4b5fd;
+}
+
+.toggle-chip-calc {
+  border: 1px solid #263144;
+  background: #151b26;
+  color: #94a3b8;
+}
+
+.toggle-chip-calc-on {
+  border-color: #0e7490;
+  background: #083344;
+  color: #67e8f9;
+}
+
+.toggle-chip-curr {
+  border: 1px solid #047857;
   background: #0a2e22;
-  color: #34d399;
+  color: #6ee7b7;
 }
 
 /* =============================================================================
    ALLGEMEINE BUTTONS
    ============================================================================= */
 .btn {
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 6px;
-  font-size: 10px;
-  border: 1px solid #1e293b;
+  font-size: 11px;
+  border: 1px solid #263144;
   background: #151b26;
-  color: #94a3b8;
+  color: #cbd5e1;
   cursor: pointer;
 }
 
-.btn:hover { background: #1c2534; color: #cbd5e1; }
+.btn:hover:not(:disabled) { background: #1c2534; color: #f8fafc; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.btn-close-primary {
+  font-size: 11px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+  border: 1px solid rgba(129, 140, 248, 0.4);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.btn-close-primary:hover { background: rgba(99, 102, 241, 0.28); }
 
 /* =============================================================================
    SORTIER-/FILTER-CHIPS
@@ -329,19 +622,26 @@ tr:hover td { background: rgba(99, 102, 241, 0.03); }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 11.5px;
   cursor: pointer;
-  border: 1px solid transparent;
+  border: 1px solid #263144;
   background: #141b26;
-  color: #64748b;
-  border-color: #1e293b;
+  color: #94a3b8;
 }
 
-.chip:hover { background: #1c2534; color: #94a3b8; }
-.chip-a { background: #1c1733; color: #a78bfa; border-color: #3730a3; }   /* Aktiver Sortier-Chip */
-.chip-f { background: #2e2a10; color: #facc15; border-color: #4a4418; }   /* Favoriten-Filter aktiv */
+.chip-sm {
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
+.chip:hover { background: #1c2534; color: #e2e8f0; }
+.chip-a { background: #1c1733; color: #c4b5fd; border-color: #4f46e5; }
+.chip-f { background: #2e2a10; color: #fde047; border-color: #713f12; }
+.chip-g { background: #0a2e22; color: #6ee7b7; border-color: #047857; }
+.chip-c { background: #083344; color: #67e8f9; border-color: #0e7490; }
+.chip-reset { background: transparent; color: #f87171; border-color: rgba(248, 113, 113, 0.4); }
 
 /* =============================================================================
    BADGES (Modalitäts-Tags in der Tabelle)
@@ -350,52 +650,39 @@ tr:hover td { background: rgba(99, 102, 241, 0.03); }
   display: inline-flex;
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
 }
 
-.badge-t { background: #18202e; color: #94a3b8; }   /* Text */
-.badge-m { background: #1c1733; color: #a78bfa; }   /* Multimodal / Vision / etc. */
-.badge-f { background: #2e2a10; color: #facc15; }   /* Favorit */
+.badge-t { background: #1e293b; color: #cbd5e1; }
+.badge-m { background: #221b40; color: #c4b5fd; }
 
-/* =============================================================================
-   PROVIDER-FARBDOT (Fallback wenn kein Favicon verfügbar)
-   ============================================================================= */
+/* Provider-Farbdot (Fallback wenn kein Favicon verfügbar) */
 .dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   display: inline-block;
-}
-
-/* =============================================================================
-   SUCH-ICON (absolut positioniert im Input-Feld)
-   ============================================================================= */
-.srch { position: relative; }
-
-.srch svg {
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 14px;
-  color: #475569;
+  flex-shrink: 0;
 }
 
 /* =============================================================================
    MODAL-GRUNDSTIL (Detail + Compare)
    ============================================================================= */
+.modal-overlay { background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(4px); }
 
-/* Halbdurchsichtiger Hintergrund mit Blur */
-.modal-overlay { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(4px); }
+.modal-box {
+  width: 100%;
+  max-height: 85vh;
+  overflow-y: auto;
+  background: #131821;
+  border: 1px solid #263144;
+  border-radius: 10px;
+}
 
-/* Modal-Container (dunkle Karte) */
-.modal-box { background: #131821; border: 1px solid #1e293b; border-radius: 10px; }
-.modal-detail { max-width: 380px; }
-.modal-compare { max-width: 800px; }
+.modal-detail { max-width: 440px; }
+.modal-compare { max-width: 920px; }
 
-/* Zentriert das Modal auf dem Bildschirm */
 .modal-center {
   display: flex;
   align-items: center;
@@ -403,44 +690,48 @@ tr:hover td { background: rgba(99, 102, 241, 0.03); }
   padding: 16px;
 }
 
-/* === DETAIL-MODAL === */
-
-/* Modal-Header (sticky beim Scrollen) */
-.modal-header {
-  position: sticky;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-bottom: 1px solid #1e293b;
-  background: #131821;
-}
-
-/* Schlanker Header für Compare-Modal */
+.modal-header,
 .modal-header-slim {
   position: sticky;
   top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
-  border-bottom: 1px solid #1e293b;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #263144;
   background: #131821;
 }
 
-/* Schließen-Button im Modal */
-.modal-close-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  background: #1e293b;
-  color: #64748b;
-  border: none;
-  cursor: pointer;
+.modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
 }
 
-/* 2×2-Raster für Basis-Details (Anbieter, Modus, Kontext, Output) */
+.modal-title {
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.modal-close-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.modal-close-btn:hover { background: #334155; color: #f8fafc; }
+
+/* 2×2-Raster für Basis-Details */
 .detail-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -448,15 +739,15 @@ tr:hover td { background: rgba(99, 102, 241, 0.03); }
   margin-bottom: 10px;
 }
 
-/* Einzelnes Detail-Kästchen */
 .detail-item {
   background: #0b0f16;
   border: 1px solid #1e293b;
   border-radius: 6px;
-  padding: 8px;
+  padding: 9px;
 }
 
-/* Detail-Kästchen über volle Breite (Preise, Beschreibung) */
+.detail-item-spaced { margin-bottom: 10px; }
+
 .detail-item-wide {
   background: #0b0f16;
   border: 1px solid #1e293b;
@@ -466,125 +757,233 @@ tr:hover td { background: rgba(99, 102, 241, 0.03); }
 }
 
 .detail-label {
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
-  color: #475569;
+  color: #94a3b8;
   text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
+
+.detail-label-mb { margin-bottom: 7px; }
+.detail-label-mb-sm { margin-bottom: 5px; }
 
 .detail-value {
+  margin-top: 2px;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
+  color: #f1f5f9;
 }
 
-/* 3-Spalten-Raster für Input/Output/Cached-Preise */
+/* 4-Spalten-Raster für Input/Output/Cache Read/Cache Write */
 .price-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   text-align: center;
 }
 
-.price-label { font-size: 9px; color: #475569; }
-.price-number { font-size: 14px; font-weight: 700; }
+.price-label { font-size: 10px; color: #94a3b8; }
+.price-number {
+  margin-top: 2px;
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.price-in { color: #34d399; }
+.price-out { color: #fbbf24; }
+.price-cache { color: #22d3ee; }
+
+.detail-eff-row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #1e293b;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.detail-eff-price { font-size: 13.5px; }
 
 /* Beschreibungstext */
 .desc-text {
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 12px;
+  color: #cbd5e1;
   line-height: 1.5;
   margin: 0;
 }
 
-/* Aktions-Button-Reihe (Favorit / Vergleichen) */
-.modal-actions { display: flex; gap: 6px; }
+/* Aktions-Button-Reihe im Detail-Modal */
+.modal-actions { display: flex; gap: 8px; }
 
 .action-btn {
   flex: 1;
-  padding: 7px;
+  padding: 8px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  border: 1px solid;
+  border: 1px solid transparent;
+}
+
+.action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.action-neutral {
+  background: #1e293b;
+  color: #cbd5e1;
+  border-color: #334155;
+}
+
+.action-fav-on {
+  background: #2e2a10;
+  color: #fde047;
+  border-color: #713f12;
+}
+
+.action-cmp-on {
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+  border-color: rgba(129, 140, 248, 0.45);
 }
 
 /* =============================================================================
    COMPARE-MODAL (Side-by-Side-Vergleich)
    ============================================================================= */
-
-/* Badge mit Anzahl der verglichenen Modelle */
 .compare-badge {
-  font-size: 9px;
+  font-size: 10.5px;
   background: #1c1733;
-  color: #a78bfa;
-  padding: 1px 8px;
+  color: #c4b5fd;
+  padding: 2px 8px;
   border-radius: 999px;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Horizontal scrollbare Tabellen-Umgebung */
-.compare-table-wrap { padding: 14px; overflow-x: auto; }
+.compare-header-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 
-.compare-table { width: 100%; font-size: 11px; }
+.compare-table-wrap {
+  padding: 14px;
+  overflow-x: auto;
+}
 
-/* Erste Spalte (Eigenschaftsname) */
-.compare-th { width: 110px; border: none; font-size: 8px; }
+.compare-table {
+  width: 100%;
+  font-size: 12px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
 
-/* Modell-Spalten im Compare-Header */
-.compare-th-model { border: none; min-width: 120px; }
+.compare-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #131821;
+}
 
-/* Zellen in der ersten Spalte (Eigenschaften) */
+.compare-th {
+  width: 145px;
+  min-width: 130px;
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 2px solid #263144;
+  font-size: 10px;
+}
+
+.compare-th-model {
+  padding: 8px 10px;
+  border-bottom: 2px solid #263144;
+  min-width: 140px;
+  text-align: left;
+}
+
+.compare-model-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #f1f5f9;
+  font-size: 12px;
+  text-transform: none;
+}
+
+.compare-remove-btn {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: #1e293b;
+  color: #94a3b8;
+  border: 1px solid #334155;
+  cursor: pointer;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.compare-remove-btn:hover { background: #334155; color: #f8fafc; }
+
 .compare-label-cell {
-  padding: 6px 10px;
+  padding: 8px 10px;
   font-weight: 600;
-  color: #475569;
-  border-bottom: 1px solid #141b24;
+  color: #94a3b8;
+  border-bottom: 1px solid #1e293b;
+  white-space: nowrap;
 }
 
-/* Zellen in den Modell-Spalten */
 .compare-value-cell {
-  padding: 6px 8px;
-  border-bottom: 1px solid #141b24;
+  padding: 8px 10px;
+  border-bottom: 1px solid #1e293b;
+  font-variant-numeric: tabular-nums;
 }
 
-/* "Günstigster"-Label (grün, hervorgehoben) */
+.compare-best-cell { background: #0a1f16; }
+.compare-best-val { color: #34d399; font-weight: 700; }
+.compare-val { color: #cbd5e1; }
+
 .compare-best-label {
-  font-size: 8px;
-  color: #10b981;
+  font-size: 9.5px;
+  color: #34d399;
   font-weight: 700;
   text-transform: uppercase;
+  margin-top: 2px;
 }
 
-/* Beschreibungs-Zelle in der ersten Spalte */
 .compare-desc-label {
-  padding: 6px 10px;
+  padding: 8px 10px;
   font-weight: 600;
-  color: #475569;
-  border-bottom: 1px solid #141b24;
+  color: #94a3b8;
+  border-bottom: 1px solid #1e293b;
   vertical-align: top;
 }
 
-/* Beschreibungs-Zelle in den Modell-Spalten */
 .compare-desc-value {
-  padding: 6px 8px;
-  font-size: 10px;
-  color: #64748b;
-  line-height: 1.4;
-  border-bottom: 1px solid #141b24;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.45;
+  border-bottom: 1px solid #1e293b;
   vertical-align: top;
 }
 
 /* =============================================================================
-   FEHLER-BANNER
+   FEHLER-BANNER, LADE-SKELETON & LEERER ZUSTAND
    ============================================================================= */
 .error-banner {
-  padding: 10px;
-  background: #2e1010;         /* Rötlich */
-  border: 1px solid #4a1818;
+  padding: 10px 12px;
+  background: #2e1010;
+  border: 1px solid #7f1d1d;
   border-radius: 6px;
-  color: #f87171;
-  font-size: 11px;
+  color: #fca5a5;
+  font-size: 12px;
   margin-bottom: 10px;
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
@@ -593,108 +992,78 @@ tr:hover td { background: rgba(99, 102, 241, 0.03); }
   background: none;
   border: none;
   color: inherit;
+  font-size: 16px;
   cursor: pointer;
 }
 
-/* =============================================================================
-   LADE-SKELETON & LEERER ZUSTAND
-   ============================================================================= */
-
-/* Während des API-Ladevorgangs (initial) */
 .skeleton {
-  padding: 20px;
+  padding: 28px;
   text-align: center;
-  color: #475569;
-  font-size: 13px;
+  color: #94a3b8;
+  font-size: 14px;
 }
 
-/* Wenn keine Modelle die Filterkriterien erfüllen */
 .empty-state {
-  padding: 40px;
+  padding: 40px 20px;
   text-align: center;
-  color: #475569;
+  color: #94a3b8;
+}
+
+.empty-reset-btn { margin-top: 8px; }
+
+/* =============================================================================
+   SEITEN-FOOTER
+   ============================================================================= */
+.site-footer {
+  margin-top: 8px;
+  padding: 10px 12px;
+  font-size: 11px;
+  color: #64748b;
+  text-align: center;
+  line-height: 1.6;
+  border-top: 1px solid #1e293b;
+}
+
+.site-footer a {
+  color: #94a3b8;
+  text-decoration: none;
+}
+
+.site-footer a:hover {
+  color: #e2e8f0;
+  text-decoration: underline;
 }
 
 /* =============================================================================
-   RESPONSIVE: Tablet ≤ 768px → moderate Schriftverkleinerung
+   RESPONSIVE: Tablet ≤ 768px
    ============================================================================= */
 @media (max-width: 768px) {
-  input { font-size: 11px; }
-  .logo-icon { font-size: 16px; }
-  .logo-text { font-size: 14px; }
-  .badge-llm { font-size: 8px; }
-  .status-text { font-size: 9px; }
-  .sort-arrow { font-size: 8px; }
-  table { font-size: 11px; }
-  th { font-size: 9px; }
-  td { padding: 5px 8px; }
-  .star { font-size: 13px; }
-  .stars-empty { font-size: 9px; }
-  .price-value { font-size: 10px; }
-  .compare-btn { font-size: 9px; padding: 2px 5px; }
-  .footer-bar { font-size: 9px; }
-  .toggle-chip, .toggle-chip-curr { font-size: 8px; }
-  .btn { font-size: 9px; }
-  .chip { font-size: 10px; padding: 2px 8px; }
-  .badge { font-size: 8px; }
-  .detail-label { font-size: 7px; }
-  .detail-value { font-size: 11px; }
-  .price-label { font-size: 8px; }
-  .price-number { font-size: 13px; }
-  .desc-text { font-size: 10px; }
-  .action-btn { font-size: 10px; }
-  .compare-badge { font-size: 8px; }
-  .compare-table { font-size: 10px; }
-  .compare-th { font-size: 7px; width: 90px; }
-  .compare-best-label { font-size: 7px; }
-  .compare-desc-value { font-size: 9px; }
-  .error-banner { font-size: 10px; }
-  .skeleton { font-size: 12px; }
-  .table-wrap { height: 62vh; }
-  #app { padding: 8px 10px; }
+  #app { padding: 8px 10px 6px; }
+  table { font-size: 11.5px; }
+  td { padding: 6px 8px; }
+  .th-btn { padding: 8px; }
+  .table-wrap { min-height: 280px; }
+  .price-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 }
 
 /* =============================================================================
-   RESPONSIVE: Smartphone ≤ 480px → deutliche Schriftverkleinerung, Spalten ausblenden
+   RESPONSIVE: Smartphone ≤ 480px → gute Touch-Targets & Fokus-Spalten
    ============================================================================= */
 @media (max-width: 480px) {
   .hm { display: none !important; }
-  body { font-size: 13px; }
-  input { font-size: 10px; padding: 5px 8px 5px 24px; }
-  .logo-icon { font-size: 15px; }
-  .logo-text { font-size: 13px; }
-  .badge-llm { font-size: 7px; padding: 1px 6px; }
-  .status-text { font-size: 8px; }
-  .sort-arrow { font-size: 7px; }
-  table { font-size: 10px; }
-  th { font-size: 8px; padding: 5px 6px; }
-  td { padding: 4px 6px; }
-  .star { font-size: 14px; display: inline-block; min-width: 22px; text-align: center; }
-  .stars-empty { font-size: 8px; }
-  .price-value { font-size: 9px; }
-  .compare-btn { font-size: 9px; padding: 3px 6px; min-width: 22px; }
-  .footer-bar { font-size: 8px; padding: 4px 8px; }
-  .toggle-chip, .toggle-chip-curr { font-size: 7px; padding: 1px 6px; }
-  .btn { font-size: 8px; padding: 3px 7px; }
-  .chip { font-size: 9px; padding: 2px 7px; }
-  .badge { font-size: 7px; padding: 0 4px; }
-  .detail-label { font-size: 7px; }
-  .detail-value { font-size: 10px; }
-  .price-label { font-size: 7px; }
-  .price-number { font-size: 12px; }
-  .desc-text { font-size: 9px; }
-  .action-btn { font-size: 9px; padding: 5px; }
-  .compare-badge { font-size: 7px; }
-  .compare-table { font-size: 9px; }
-  .compare-th { font-size: 7px; width: 75px; }
-  .compare-best-label { font-size: 6px; }
-  .compare-desc-value { font-size: 8px; }
-  .error-banner { font-size: 9px; }
-  .skeleton { font-size: 11px; }
-  .table-wrap { height: 58vh; }
-  #app { padding: 6px 8px; }
-  .header { gap: 4px; margin-bottom: 6px; flex-direction: column; align-items: stretch; }
-  .header-start, .header-end { gap: 4px; justify-content: center; }
+  #app { padding: 8px; }
+  .header { gap: 6px; margin-bottom: 8px; flex-direction: column; align-items: stretch; }
+  .header-start, .header-end { gap: 6px; justify-content: center; }
   .badge-llm { display: none; }
-  .modal-detail, .modal-compare { max-width: calc(100vw - 24px); }
+  table { font-size: 11px; }
+  th { font-size: 9.5px; }
+  .th-btn { padding: 7px 6px; }
+  td { padding: 6px; }
+  .star-btn { min-width: 30px; min-height: 30px; }
+  .compare-btn { min-width: 30px; min-height: 30px; padding: 4px 7px; }
+  .toggle-chip, .toggle-chip-curr, .toggle-chip-calc, .btn { padding: 6px 10px; font-size: 11px; }
+  .chip, .chip-sm { padding: 5px 10px; font-size: 11px; }
+  .filter-select { max-width: 100%; font-size: 11px; padding: 5px 8px; }
+  .modal-detail, .modal-compare { max-width: calc(100vw - 20px); }
+  .compare-th { width: 110px; min-width: 100px; }
 }
